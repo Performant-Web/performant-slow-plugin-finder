@@ -47,6 +47,7 @@ class AssetReaderTest extends WP_UnitTestCase {
 	private function finish_by_handle(): array {
 		$run = Session::finish( array(), false );
 		$this->assertIsArray( $run );
+		$this->assertArrayHasKey( 'assets', $run['parts'], 'The run has no assets part.' );
 		$by_handle = array();
 		foreach ( $run['parts']['assets'] as $asset ) {
 			$by_handle[ $asset['handle'] ] = $asset;
@@ -57,6 +58,8 @@ class AssetReaderTest extends WP_UnitTestCase {
 	public function test_printed_handles_with_their_src_paths() {
 		Lab::install( 'lab-queries' );
 		Lab::load( 'lab-queries' );
+		// Warm-up, as in LabTest: core reads some options lazily on the first template_redirect, so that
+		// happens before the session starts and the measured page is the one printed below.
 		do_action( 'template_redirect' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- A core hook.
 		Session::start();
 		do_action( 'template_redirect' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- A core hook.
@@ -91,19 +94,43 @@ class AssetReaderTest extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey( 'perfslow-unprinted', $assets );
 	}
 
+	/**
+	 * The queue and done lists for scripts and styles, the state the reader must leave alone (SPEC §7).
+	 *
+	 * @return array<string, array<int, string>>
+	 */
+	private function queues(): array {
+		return array(
+			'scripts_queue' => wp_scripts()->queue,
+			'scripts_done'  => wp_scripts()->done,
+			'styles_queue'  => wp_styles()->queue,
+			'styles_done'   => wp_styles()->done,
+		);
+	}
+
 	public function test_reading_leaves_the_queues_unchanged() {
 		wp_register_script( 'perfslow-printed', 'https://example.test/printed.js', array(), '1.0.0', true );
 		wp_enqueue_script( 'perfslow-printed' );
+		wp_register_style( 'perfslow-styled', 'https://example.test/styled.css', array(), '1.0.0' );
+		wp_enqueue_style( 'perfslow-styled' );
 		Session::start();
-		$this->print_page();
 
-		$queue_before = wp_scripts()->queue;
-		$done_before  = wp_scripts()->done;
+		// Print without firing wp_print_footer_scripts, so the reader has not run yet. Core's footer
+		// printing is print_footer_scripts() (script-loader.php:2162), which calls do_footer_items()
+		// (script-loader.php:2168); calling them directly keeps the reader from running on print.
+		ob_start();
+		wp_head();
+		wp_scripts()->do_footer_items();
+		wp_styles()->do_footer_items();
+		ob_end_clean();
+
+		// Snapshot before the one real read. do_items() appends printed handles to done in print order
+		// (class-wp-dependencies.php:151), so the snapshot is what the page printed.
+		$before = $this->queues();
 		AssetReader::read();
-		$this->finish_by_handle();
 
-		$this->assertSame( $queue_before, wp_scripts()->queue );
-		$this->assertSame( $done_before, wp_scripts()->done );
+		$this->assertSame( $before, $this->queues() );
+		$this->assertNotEmpty( $this->finish_by_handle(), 'The read must have run, or the test proves nothing.' );
 	}
 
 	public function test_idle_request_registers_nothing_and_adds_nothing() {
