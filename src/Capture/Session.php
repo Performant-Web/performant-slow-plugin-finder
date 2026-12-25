@@ -101,6 +101,7 @@ final class Session {
 		add_action( 'shutdown', array( self::class, 'shutdown' ), PHP_INT_MAX );
 		QueryReader::register();
 		AssetReader::register();
+		AutoloadReader::register();
 	}
 
 	/**
@@ -257,6 +258,7 @@ final class Session {
 		remove_action( 'shutdown', array( self::class, 'shutdown' ), PHP_INT_MAX );
 		QueryReader::unregister();
 		AssetReader::unregister();
+		AutoloadReader::unregister();
 		self::$active     = false;
 		self::$started_at = 0;
 		self::$parts      = array();
