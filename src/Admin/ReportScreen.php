@@ -8,9 +8,12 @@
 namespace Performant\SlowPluginFinder\Admin;
 
 use Performant\SlowPluginFinder\Attribute\Labeler;
+use Performant\SlowPluginFinder\Lifecycle;
+use Performant\SlowPluginFinder\Report\Comparer;
 use Performant\SlowPluginFinder\Report\RunStore;
 use Performant\SlowPluginFinder\Rest\Routes;
 use Performant\SlowPluginFinder\Token\Store;
+use WP_Error;
 
 /**
  * Registered on admin hooks only. Loads its script on its own screen and reads stored runs only when rendering it.
@@ -32,6 +35,31 @@ final class ReportScreen {
 	public static function register(): void {
 		add_action( 'admin_menu', array( self::class, 'add_page' ) );
 		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue' ) );
+		add_action( 'admin_post_perfslow_keep_data', array( self::class, 'save_keep_data' ) );
+	}
+
+	/**
+	 * Who may use the screen: super admin on multisite, manage_options otherwise.
+	 *
+	 * @return string
+	 */
+	private static function capability(): string {
+		return is_multisite() ? 'manage_network' : 'manage_options';
+	}
+
+	/**
+	 * Save the keep-data tick box (SPEC §14): nonce and capability first, then the option.
+	 */
+	public static function save_keep_data(): void {
+		check_admin_referer( 'perfslow_keep_data' );
+		if ( ! current_user_can( self::capability() ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'performant-slow-plugin-finder' ), '', array( 'response' => 403 ) );
+		}
+		$keep = isset( $_POST['keep_data'] ) && '1' === $_POST['keep_data']; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Checked above.
+		update_option( Lifecycle::OPTION_KEEP_DATA, $keep ? 1 : 0, false );
+		if ( wp_safe_redirect( admin_url( 'tools.php?page=' . self::SLUG ) ) ) {
+			exit;
+		}
 	}
 
 	/**
@@ -42,7 +70,7 @@ final class ReportScreen {
 		$hook       = add_management_page(
 			__( 'Slow Plugin Finder', 'performant-slow-plugin-finder' ),
 			__( 'Slow Plugin Finder', 'performant-slow-plugin-finder' ),
-			is_multisite() ? 'manage_network' : 'manage_options',
+			self::capability(),
 			self::SLUG,
 			array( self::class, 'render' )
 		);
@@ -103,18 +131,41 @@ final class ReportScreen {
 	 * Print the screen.
 	 */
 	public static function render(): void {
-		$store = new RunStore();
-		$path  = self::requested_path( $store );
-		$run   = '' === $path ? null : self::requested_run( $store, $path );
+		$store   = new RunStore();
+		$path    = self::requested_path( $store );
+		$compare = '' === $path ? null : self::requested_compare( $store, $path );
+		$run     = ( '' === $path || null !== $compare ) ? null : self::requested_run( $store, $path );
 
 		echo '<div class="wrap"><h1>' . esc_html__( 'Slow Plugin Finder', 'performant-slow-plugin-finder' ) . '</h1>';
 		echo '<div id="perfslow-notices">';
 		if ( $run ) {
 			self::flag_notices( (array) ( $run['flags'] ?? array() ) );
 		}
+		if ( $compare instanceof WP_Error ) {
+			echo '<div class="notice notice-error"><p>' . esc_html( $compare->get_error_message() ) . '</p></div>';
+		}
 		echo '</div>';
 		self::form( '' === $path ? '/' : $path );
 
+		if ( is_array( $compare ) ) {
+			self::comparison( $compare );
+		} else {
+			self::single_report( $run );
+		}
+		self::addresses( $store );
+		if ( '' !== $path ) {
+			self::runs_list( $store, $path );
+		}
+		self::keep_data_form();
+		echo '</div>';
+	}
+
+	/**
+	 * The report of one run (F2, F3).
+	 *
+	 * @param array<string, mixed>|null $run The run, if any.
+	 */
+	private static function single_report( ?array $run ): void {
 		$report = $run && isset( $run['report'] ) && is_array( $run['report'] ) ? $run['report'] : array();
 		$table  = new ReportTable(
 			isset( $report['rows'] ) && is_array( $report['rows'] ) ? $report['rows'] : array(),
@@ -126,7 +177,113 @@ final class ReportScreen {
 		if ( $run ) {
 			self::methods( $report );
 		}
-		echo '</div>';
+	}
+
+	/**
+	 * Two runs of the address, if `compare=<id>,<id>` asks for them (F4).
+	 *
+	 * @param RunStore $store Run store.
+	 * @param string   $path  Address path.
+	 * @return array<string, mixed>|WP_Error|null Null when nothing is asked.
+	 */
+	private static function requested_compare( RunStore $store, string $path ) {
+		$raw = isset( $_GET['compare'] ) ? sanitize_text_field( wp_unslash( $_GET['compare'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only view.
+		if ( '' === $raw ) {
+			return null;
+		}
+		$ids  = array_map( 'absint', explode( ',', $raw ) );
+		$runs = array_map( array( $store, 'get' ), array_slice( $ids, 0, 2 ) );
+		if ( 2 !== count( $ids ) || in_array( null, $runs, true ) ) {
+			return new WP_Error( 'perfslow_compare_unknown', __( 'Pick two runs that still exist.', 'performant-slow-plugin-finder' ) );
+		}
+		$result = Comparer::compare( $runs[0], $runs[1] );
+		if ( is_array( $result ) && $result['path'] !== $path ) {
+			return new WP_Error( 'perfslow_compare_paths', __( 'Only two runs of the same address can be compared.', 'performant-slow-plugin-finder' ) );
+		}
+		return $result;
+	}
+
+	/**
+	 * The compare view: run times as headings, then the table.
+	 *
+	 * @param array<string, mixed> $result Comparer::compare() result.
+	 */
+	private static function comparison( array $result ): void {
+		foreach ( array(
+			'before' => __( 'Before', 'performant-slow-plugin-finder' ),
+			'after'  => __( 'After', 'performant-slow-plugin-finder' ),
+		) as $side => $label ) {
+			$meta = $result[ $side ];
+			/* translators: 1: Before or After, 2: date and time in site time, 3: WordPress version, 4: plugin version. */
+			$text = __( '%1$s: %2$s (WordPress %3$s, plugin %4$s)', 'performant-slow-plugin-finder' );
+			echo '<h2>' . esc_html( sprintf( $text, $label, wp_date( 'Y-m-d H:i', (int) $meta['time'] ), (string) $meta['wp'], (string) $meta['version'] ) ) . '</h2>';
+		}
+		$table = new CompareTable(
+			$result['rows'],
+			isset( $_GET['orderby'] ) ? sanitize_key( wp_unslash( $_GET['orderby'] ) ) : 'queries', // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only picks a sort.
+			isset( $_GET['order'] ) ? sanitize_key( wp_unslash( $_GET['order'] ) ) : 'desc' // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only picks a sort.
+		);
+		$table->prepare_items();
+		$table->display();
+	}
+
+	/**
+	 * Measured addresses, latest first, each linking to its report, with delete buttons (F5).
+	 *
+	 * @param RunStore $store Run store.
+	 */
+	private static function addresses( RunStore $store ): void {
+		$paths = $store->paths();
+		if ( ! $paths ) {
+			return;
+		}
+		echo '<h2>' . esc_html__( 'Measured addresses', 'performant-slow-plugin-finder' ) . '</h2>';
+		echo '<table class="widefat striped" id="perfslow-addresses"><thead><tr><th>' . esc_html__( 'Address', 'performant-slow-plugin-finder' ) . '</th><th>' . esc_html__( 'Last measured', 'performant-slow-plugin-finder' ) . '</th><th>' . esc_html__( 'Runs', 'performant-slow-plugin-finder' ) . '</th><th></th></tr></thead><tbody>';
+		foreach ( $paths as $row ) {
+			$link = add_query_arg( 'path', rawurlencode( $row['path'] ), admin_url( 'tools.php?page=' . self::SLUG ) );
+			echo '<tr><td><a href="' . esc_url( $link ) . '">' . esc_html( $row['path'] ) . '</a></td>';
+			echo '<td>' . esc_html( (string) wp_date( 'Y-m-d H:i', $row['last'] ) ) . '</td><td>' . (int) $row['count'] . '</td>';
+			echo '<td><button type="button" class="button-link-delete perfslow-delete" data-path="' . esc_attr( $row['path'] ) . '">' . esc_html__( 'Delete results', 'performant-slow-plugin-finder' ) . '</button></td></tr>';
+		}
+		echo '</tbody></table><p><button type="button" class="button perfslow-delete" data-all="1">' . esc_html__( 'Delete all results', 'performant-slow-plugin-finder' ) . '</button></p>';
+	}
+
+	/**
+	 * The runs of one address, each with a tick box; Compare takes exactly two.
+	 *
+	 * @param RunStore $store Run store.
+	 * @param string   $path  Address path.
+	 */
+	private static function runs_list( RunStore $store, string $path ): void {
+		$runs = $store->runs( $path );
+		if ( ! $runs ) {
+			return;
+		}
+		echo '<h2>' . esc_html__( 'Runs of this address', 'performant-slow-plugin-finder' ) . '</h2>';
+		if ( count( $runs ) < 2 ) {
+			echo '<p>' . esc_html__( 'Measure again to compare.', 'performant-slow-plugin-finder' ) . '</p>';
+		}
+		echo '<form id="perfslow-compare" method="get" action="' . esc_url( admin_url( 'tools.php' ) ) . '">';
+		echo '<input type="hidden" name="page" value="' . esc_attr( self::SLUG ) . '"><input type="hidden" name="path" value="' . esc_attr( $path ) . '"><input type="hidden" name="compare" value="">';
+		echo '<ul>';
+		foreach ( $runs as $run ) {
+			$label = sprintf( '%s, WordPress %s, plugin %s', wp_date( 'Y-m-d H:i:s', (int) $run['time'] ), (string) ( $run['wp'] ?? '' ), (string) ( $run['version'] ?? '' ) );
+			echo '<li><label><input type="checkbox" class="perfslow-pick" value="' . (int) $run['id'] . '"> ' . esc_html( $label ) . '</label></li>';
+		}
+		echo '</ul><button type="submit" class="button" id="perfslow-compare-go" disabled>' . esc_html__( 'Compare', 'performant-slow-plugin-finder' ) . '</button></form>';
+	}
+
+	/**
+	 * The keep-data tick box (SPEC §14): posts to admin-post.php with a nonce.
+	 */
+	private static function keep_data_form(): void {
+		echo '<h2>' . esc_html__( 'When the plugin is deleted', 'performant-slow-plugin-finder' ) . '</h2>';
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+		echo '<input type="hidden" name="action" value="perfslow_keep_data">';
+		wp_nonce_field( 'perfslow_keep_data' );
+		echo '<p><label><input type="checkbox" name="keep_data" value="1"' . checked( (bool) get_option( Lifecycle::OPTION_KEEP_DATA ), true, false ) . '> ';
+		echo esc_html__( 'Keep measurement results when the plugin is deleted', 'performant-slow-plugin-finder' ) . '</label></p>';
+		echo '<p><button type="submit" class="button">' . esc_html__( 'Save', 'performant-slow-plugin-finder' ) . '</button></p></form>';
 	}
 
 	/**

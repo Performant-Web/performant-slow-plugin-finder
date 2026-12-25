@@ -160,7 +160,7 @@ How these were chosen: the research notes that people search "slow plugin" and "
 | 9 | `Attribute\Labeler` | attach the method label and "unattributed" to each figure | PathMapper |
 | 10 | `Report\RunStore` | store runs per URL with the caps | WordPress options |
 | 11 | `Report\Comparer` | two runs side by side | RunStore |
-| 12 | `Admin\ReportScreen` | measure form, report table, compare, delete | RunStore, Comparer |
+| 12 | `Admin\ReportScreen` | measure form, report table, compare, delete | RunStore, Comparer (compare table in `Admin\CompareTable`) |
 | 13 | `Loader\MuInstaller` | write or remove the early-loader file | none |
 | 14 | `Cli\Command` | `wp slow-plugin-finder` | RunStore, Session |
 

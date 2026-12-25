@@ -22,7 +22,7 @@ class ReportScreenTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down(): void {
-		unset( $_GET['orderby'], $_GET['order'], $_GET['path'], $_GET['run'] );
+		unset( $_POST['keep_data'], $_POST['_wpnonce'], $_REQUEST['_wpnonce'], $_GET['compare'], $_GET['orderby'], $_GET['order'], $_GET['path'], $_GET['run'] );
 		wp_dequeue_script( 'perfslow-report-screen' );
 		parent::tear_down();
 	}
@@ -168,6 +168,108 @@ class ReportScreenTest extends WP_UnitTestCase {
 		wp_cache_flush();
 		$before = $wpdb->num_queries;
 		$this->render();
+		$this->assertLessThanOrEqual( 8, $wpdb->num_queries - $before );
+	}
+
+	private function save_run( string $path, int $time, array $rows ): int {
+		return ( new RunStore() )->save(
+			array(
+				'path'    => $path,
+				'time'    => $time,
+				'wp'      => '6.9',
+				'version' => '0.1.0',
+				'flags'   => array(),
+				'report'  => array( 'rows' => $rows ),
+			)
+		);
+	}
+
+	private function lab( string $slug, int $queries ): array {
+		return array(
+			'kind'    => 'plugin',
+			'slug'    => $slug,
+			'name'    => $slug,
+			'queries' => $queries,
+		);
+	}
+
+	public function test_compare_view_shows_both_values_the_difference_and_not_active() {
+		$this->as_role( 'administrator' );
+		$old = $this->save_run( '/', 1000, array( $this->lab( 'lab-queries', 7 ) ) );
+		$new = $this->save_run( '/', 2000, array( $this->lab( 'lab-queries', 9 ), $this->lab( 'lab-new', 3 ) ) );
+
+		$_GET['path']    = '/';
+		$_GET['compare'] = $old . ',' . $new;
+		$html            = $this->render();
+		$this->assertMatchesRegularExpression( '#lab-queries.*?7 → 9 <strong>\+2</strong>#s', $html );
+		$this->assertMatchesRegularExpression( '#lab-new.*?<em>not active</em> → 3#s', $html );
+	}
+
+	public function test_compare_of_runs_of_different_addresses_shows_an_error() {
+		$this->as_role( 'administrator' );
+		$a = $this->save_run( '/', 1000, array() );
+		$b = $this->save_run( '/other/', 2000, array() );
+
+		$_GET['path']    = '/';
+		$_GET['compare'] = $a . ',' . $b;
+		$this->assertStringContainsString( 'notice-error', $this->render() );
+	}
+
+	public function test_addresses_by_last_measured_and_one_run_says_measure_again() {
+		$this->as_role( 'administrator' );
+		$this->save_run( '/old/', 1000, array() );
+		$this->save_run( '/new/', 2000, array() );
+		$_GET['path'] = '/new/';
+		$html         = $this->render();
+		$this->assertLessThan( strpos( $html, '>/old/<' ), strpos( $html, '>/new/<' ) );
+		$this->assertStringContainsString( 'Measure again to compare.', $html );
+	}
+
+	public function test_keep_data_needs_a_nonce_and_the_capability() {
+		add_filter( 'wp_redirect', '__return_false' );
+		$this->as_role( 'administrator' );
+		$_POST['keep_data'] = '1';
+		try {
+			ReportScreen::save_keep_data();
+			$this->fail( 'No nonce must be refused.' );
+		} catch ( \WPDieException $e ) {
+			$this->assertEmpty( get_option( 'perfslow_keep_data' ) );
+		}
+
+		$nonce                = wp_create_nonce( 'perfslow_keep_data' );
+		$_POST['_wpnonce']    = $nonce;
+		$_REQUEST['_wpnonce'] = $nonce;
+		ReportScreen::save_keep_data();
+		$this->assertSame( '1', (string) get_option( 'perfslow_keep_data' ) );
+
+		update_option( 'perfslow_keep_data', 0 );
+		$this->as_role( 'editor' );
+		$nonce                = wp_create_nonce( 'perfslow_keep_data' );
+		$_POST['_wpnonce']    = $nonce;
+		$_REQUEST['_wpnonce'] = $nonce;
+		try {
+			ReportScreen::save_keep_data();
+			$this->fail( 'An editor must be refused.' );
+		} catch ( \WPDieException $e ) {
+			$this->assertSame( '0', (string) get_option( 'perfslow_keep_data' ) );
+		}
+	}
+
+	public function test_compare_view_runs_at_most_eight_queries_with_50_addresses_of_10_runs() {
+		global $wpdb;
+		$this->as_role( 'administrator' );
+		add_filter( 'perfslow_max_urls', static fn() => 50 );
+		for ( $a = 0; $a < 50; $a++ ) {
+			for ( $r = 0; $r < 10; $r++ ) {
+				$last = $this->save_run( '/page-' . $a . '/', 1000 + $r, array( $this->lab( 'common', $r ), $this->lab( 'p' . $r, $r ) ) );
+			}
+		}
+		$_GET['path']    = '/page-49/';
+		$_GET['compare'] = ( $last - 1 ) . ',' . $last;
+		wp_cache_flush();
+		$before = $wpdb->num_queries;
+		$html   = $this->render();
+		$this->assertStringContainsString( '<strong>', $html );
 		$this->assertLessThanOrEqual( 8, $wpdb->num_queries - $before );
 	}
 }

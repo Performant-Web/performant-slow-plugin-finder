@@ -19,4 +19,5 @@ Performant Slow Plugin Finder is in development and not yet released.
 * In development.
 * Uninstall removes measurement tokens, and results unless "keep data" is ticked, on every site of a network. Activation stores nothing.
 * The Tools → Slow Plugin Finder screen: enter an address on this site, press Measure and read a per-plugin table of queries, query time, load time, scripts, styles and autoloaded bytes, with how each figure was found. If no result arrives within 30 seconds, it says the likely cause and a fix.
+* The same screen lists measured addresses, compares two runs of one address (before, after and the signed difference; "not active" for a missing plugin), deletes results for one address or all, and has a "Keep measurement results when the plugin is deleted" tick box.
 * REST routes for the screen: start a measurement of a front-end address on this site, list results, delete results for one address or all. Administrators only (super admins on a network).

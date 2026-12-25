@@ -6,6 +6,8 @@
 	if ( ! cfg || ! form ) {
 		return;
 	}
+	const picks = Array.from( document.querySelectorAll( '.perfslow-pick' ) );
+	const compareForm = document.getElementById( 'perfslow-compare' );
 	const notices = document.getElementById( 'perfslow-notices' );
 	const status = document.getElementById( 'perfslow-status' );
 	const spinner = document.getElementById( 'perfslow-spinner' );
@@ -143,5 +145,47 @@
 				stop();
 				notice( [ error.message ] );
 			} );
+	} );
+
+	/** Enable Compare only while exactly two runs are ticked. */
+	function updateCompare() {
+		const ticked = picks.filter( ( box ) => box.checked );
+		compareForm.querySelector( '[name=compare]' ).value = ticked
+			.map( ( box ) => box.value )
+			.join( ',' );
+		document.getElementById( 'perfslow-compare-go' ).disabled =
+			ticked.length !== 2;
+	}
+
+	if ( compareForm ) {
+		picks.forEach( ( box ) =>
+			box.addEventListener( 'change', updateCompare )
+		);
+		updateCompare();
+	}
+
+	document.querySelectorAll( '.perfslow-delete' ).forEach( ( el ) => {
+		el.addEventListener( 'click', () => {
+			const all = !! el.dataset.all;
+			const path = el.dataset.path;
+			const text = all
+				? cfg.confirmAll
+				: cfg.confirmOne.replace( '%s', path );
+			// eslint-disable-next-line no-alert -- The spec asks for a confirm() naming what will go.
+			if ( ! window.confirm( text ) ) {
+				return;
+			}
+			notices.textContent = '';
+			request(
+				'DELETE',
+				all
+					? '/runs?all=true'
+					: '/runs?path=' + encodeURIComponent( path )
+			)
+				.then( () => {
+					window.location.href = cfg.screenUrl;
+				} )
+				.catch( ( error ) => notice( [ error.message ] ) );
+		} );
 	} );
 } )();
