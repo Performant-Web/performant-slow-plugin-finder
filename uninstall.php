@@ -1,6 +1,6 @@
 <?php
 /**
- * Uninstall. Nothing is stored yet; each component that stores data adds its cleanup here (SPEC §14).
+ * Uninstall: removes what the plugin stored, unless the owner keeps data (SPEC §14, src/Lifecycle.php).
  *
  * @package Performant\SlowPluginFinder
  */
@@ -10,3 +10,7 @@
 if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
+
+require_once __DIR__ . '/src/Autoloader.php';
+Performant\SlowPluginFinder\Autoloader::register( __DIR__ . '/src' );
+Performant\SlowPluginFinder\Lifecycle::uninstall();
