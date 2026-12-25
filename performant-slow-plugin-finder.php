@@ -32,10 +32,13 @@ if ( ! Performant\SlowPluginFinder\Requirements::are_met( PHP_VERSION, get_blogi
 	return;
 }
 
-require_once __DIR__ . '/src/Autoloader.php';
-Performant\SlowPluginFinder\Autoloader::register( __DIR__ . '/src' );
+// The early loader in mu-plugins (Loader\MuInstaller), when installed, already did both for a measured request.
+if ( ! defined( 'PERFSLOW_EARLY_LOADER' ) ) {
+	require_once __DIR__ . '/src/Autoloader.php';
+	Performant\SlowPluginFinder\Autoloader::register( __DIR__ . '/src' );
 
-// Early, so plugins loading after ours can be measured; only a format check, no queries (the session starts only with a well-formed token).
-Performant\SlowPluginFinder\Capture\Session::maybe_start();
+	// Early, so plugins loading after ours can be measured; only a format check, no queries (the session starts only with a well-formed token).
+	Performant\SlowPluginFinder\Capture\Session::maybe_start();
+}
 
 add_action( 'plugins_loaded', array( Performant\SlowPluginFinder\Plugin::class, 'boot' ) );

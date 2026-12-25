@@ -7,6 +7,8 @@
 
 namespace Performant\SlowPluginFinder;
 
+use Performant\SlowPluginFinder\Loader\MuInstaller;
+
 /**
  * Install creates nothing; upgrade runs versioned, idempotent migrations on admin_init; uninstall removes
  * what is listed here, keeping results when the owner ticked "keep data". Components that store data use
@@ -60,9 +62,16 @@ final class Lifecycle {
 	}
 
 	/**
-	 * Remove what we stored, on every site of a network.
+	 * Remove what we stored, on every site of a network, and the early loader if we wrote it.
+	 *
+	 * @param MuInstaller|null $loader The early-loader installer; injected for tests.
 	 */
-	public static function uninstall(): void {
+	public static function uninstall( ?MuInstaller $loader = null ): void {
+		// The early loader is code, not results: it goes even when the owner keeps data, once for the network.
+		$loader = $loader ?? new MuInstaller();
+		if ( 'ours' === $loader->status() ) {
+			$loader->remove();
+		}
 		if ( ! is_multisite() ) {
 			self::uninstall_site();
 			return;
