@@ -35,7 +35,7 @@ if ( ! Performant\SlowPluginFinder\Requirements::are_met( PHP_VERSION, get_blogi
 require_once __DIR__ . '/src/Autoloader.php';
 Performant\SlowPluginFinder\Autoloader::register( __DIR__ . '/src' );
 
-// Early, so plugins loading after ours can be measured; only a format check, no queries.
-Performant\SlowPluginFinder\Request\TokenGuard::read_request();
+// Early, so plugins loading after ours can be measured; only a format check, no queries (the session starts only with a well-formed token).
+Performant\SlowPluginFinder\Capture\Session::maybe_start();
 
 add_action( 'plugins_loaded', array( Performant\SlowPluginFinder\Plugin::class, 'boot' ) );
