@@ -87,6 +87,8 @@ class QueryReaderTest extends WP_UnitTestCase {
 	}
 
 	public function test_query_run_from_src_is_ours() {
+		// wp_salt() saves the auth keys on its first call in a fresh test database; those setup queries are not ours.
+		wp_salt();
 		Session::start();
 		$GLOBALS['wpdb']->queries = array();
 		( new \Performant\SlowPluginFinder\Token\Store() )->consume( str_repeat( '0', 32 ), 1 );
@@ -95,6 +97,29 @@ class QueryReaderTest extends WP_UnitTestCase {
 
 		$this->assertCount( 1, $data['rows'] );
 		$this->assertTrue( $data['rows'][0]['ours'], 'A query run from a file under src/ is ours.' );
+	}
+
+	/**
+	 * With SAVEQUERIES off, core saves no queries: the reader gives no rows and an honest unsaved count (SPEC §15 q2, §6.4).
+	 *
+	 * Source: WordPress trunk, src/wp-includes/class-wpdb.php, wpdb::_do_query() runs log_query() only inside the
+	 * `defined( 'SAVEQUERIES' ) && SAVEQUERIES` guard, and log_query() stores index 4 (`$query_data`) after
+	 * apply_filters( 'log_query_custom_data' ). Line numbers not pinned here; SAVEQUERIES cannot be undefined in one process.
+	 */
+	public function test_saving_off_gives_no_rows_and_an_unsaved_count() {
+		global $wpdb;
+		Session::start();
+		Session::flag( 'queries_not_saved' ); // What Session::start() sets when SAVEQUERIES is defined false.
+		$wpdb->get_var( 'SELECT 1' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->queries = array(); // What a site with saving off leaves behind.
+
+		QueryReader::read();
+		$run = Session::finish( array(), false );
+
+		$this->assertIsArray( $run );
+		$this->assertSame( array(), $run['parts']['queries']['rows'] );
+		$this->assertSame( $wpdb->num_queries, $run['parts']['queries']['unsaved'] );
+		$this->assertContains( 'queries_not_saved', $run['flags'] );
 	}
 
 	public function test_no_filter_without_a_session() {
