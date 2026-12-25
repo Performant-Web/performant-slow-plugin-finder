@@ -99,6 +99,7 @@ final class Session {
 		add_action( 'init', array( self::class, 'check' ), 1 );
 		add_filter( 'wp_redirect', array( self::class, 'mark_redirect' ), PHP_INT_MAX );
 		add_action( 'shutdown', array( self::class, 'shutdown' ), PHP_INT_MAX );
+		QueryReader::register();
 	}
 
 	/**
@@ -253,6 +254,7 @@ final class Session {
 		remove_action( 'init', array( self::class, 'check' ), 1 );
 		remove_filter( 'wp_redirect', array( self::class, 'mark_redirect' ), PHP_INT_MAX );
 		remove_action( 'shutdown', array( self::class, 'shutdown' ), PHP_INT_MAX );
+		QueryReader::unregister();
 		self::$active     = false;
 		self::$started_at = 0;
 		self::$parts      = array();
