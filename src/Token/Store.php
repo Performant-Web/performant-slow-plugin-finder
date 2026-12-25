@@ -24,6 +24,11 @@ final class Store {
 	private const PREFIX = '_transient_perfslow_token_';
 
 	/**
+	 * Option-name prefix for the timeout rows.
+	 */
+	private const TIMEOUT_PREFIX = '_transient_timeout_perfslow_token_';
+
+	/**
 	 * Returns the current Unix time. Injected so tests can move time.
 	 *
 	 * @var callable
@@ -64,7 +69,7 @@ final class Store {
 		$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Transient-format rows, see class doc.
 			$wpdb->options,
 			array(
-				'option_name'  => '_transient_timeout_perfslow_token_' . $hash,
+				'option_name'  => self::TIMEOUT_PREFIX . $hash,
 				'option_value' => $expiry,
 				'autoload'     => 'no',
 			)
@@ -86,38 +91,29 @@ final class Store {
 			return false;
 		}
 
-		$hash = $this->hash( $token, $user_id );
-		if ( ! $this->delete_live_row( $hash ) ) {
-			return false;
-		}
-
-		global $wpdb;
-		$wpdb->delete( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Transient-format rows, see class doc.
-			$wpdb->options,
-			array( 'option_name' => '_transient_timeout_perfslow_token_' . $hash )
-		);
-
-		return true;
+		return $this->delete_live_rows( $this->hash( $token, $user_id ) );
 	}
 
 	/**
-	 * Delete the token row only if it has not expired. One atomic query, so two requests cannot both win.
+	 * Delete the token row and its timeout row only if they have not expired. One atomic query (SPEC §10: a
+	 * measured request adds at most 2 queries), so two requests cannot both win.
 	 *
 	 * @param string $hash The token's hash.
-	 * @return bool True when exactly one live row was deleted.
+	 * @return bool True when both live rows were deleted.
 	 */
-	private function delete_live_row( string $hash ): bool {
+	private function delete_live_rows( string $hash ): bool {
 		global $wpdb;
 
 		$deleted = $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One atomic DELETE, see class doc.
 			$wpdb->prepare(
-				"DELETE FROM {$wpdb->options} WHERE option_name = %s AND CAST(option_value AS UNSIGNED) >= %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name is trusted.
+				"DELETE FROM {$wpdb->options} WHERE option_name IN ( %s, %s ) AND CAST(option_value AS UNSIGNED) >= %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name is trusted.
 				self::PREFIX . $hash,
+				self::TIMEOUT_PREFIX . $hash,
 				$this->now()
 			)
 		);
 
-		return 1 === $deleted;
+		return 2 === $deleted;
 	}
 
 	/**

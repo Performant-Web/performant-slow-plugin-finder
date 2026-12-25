@@ -129,4 +129,26 @@ class TokenStoreTest extends WP_UnitTestCase {
 		$this->assertTrue( $store->consume( $token, 1 ) );
 		$this->assertSame( 0, $count() );
 	}
+
+	public function test_valid_consume_costs_one_query_and_a_second_consume_fails(): void {
+		global $wpdb;
+		$store = $this->store();
+		$token = $store->create( 1 );
+
+		$before = $wpdb->num_queries;
+		$this->assertTrue( $store->consume( $token, 1 ) );
+		$this->assertSame( 1, $wpdb->num_queries - $before );
+		$this->assertFalse( $store->consume( $token, 1 ) );
+	}
+
+	public function test_wrong_token_costs_one_query_and_removes_nothing(): void {
+		global $wpdb;
+		$store = $this->store();
+		$token = $store->create( 1 );
+
+		$before = $wpdb->num_queries;
+		$this->assertFalse( $store->consume( $token, 2 ) );
+		$this->assertSame( 1, $wpdb->num_queries - $before );
+		$this->assertTrue( $store->consume( $token, 1 ), 'The real token is untouched.' );
+	}
 }

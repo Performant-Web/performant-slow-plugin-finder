@@ -81,9 +81,20 @@ class QueryReaderTest extends WP_UnitTestCase {
 
 		$this->assertStringNotContainsString( 'SELECT', (string) wp_json_encode( $data ) );
 		$this->assertStringNotContainsString( $caller, (string) wp_json_encode( $data ) );
-		$this->assertTrue( $data['rows'][0]['ours'], 'A query run from a file under PERFSLOW_DIR is ours.' );
+		$this->assertFalse( $data['rows'][0]['ours'], 'A query from a test or vendor file in the plugin folder is not ours.' );
 		$this->assertSame( $wpdb->num_queries - count( $data['rows'] ), $data['unsaved'] );
 		$this->assertGreaterThanOrEqual( 1, $wpdb->num_queries - $before );
+	}
+
+	public function test_query_run_from_src_is_ours() {
+		Session::start();
+		$GLOBALS['wpdb']->queries = array();
+		( new \Performant\SlowPluginFinder\Token\Store() )->consume( str_repeat( '0', 32 ), 1 );
+
+		$data = $this->read();
+
+		$this->assertCount( 1, $data['rows'] );
+		$this->assertTrue( $data['rows'][0]['ours'], 'A query run from a file under src/ is ours.' );
 	}
 
 	public function test_no_filter_without_a_session() {

@@ -7,6 +7,8 @@
 
 namespace Performant\SlowPluginFinder\Capture;
 
+use Performant\SlowPluginFinder\Attribute\Labeler;
+use Performant\SlowPluginFinder\Report\RunStore;
 use Performant\SlowPluginFinder\Request\TokenGuard;
 
 /**
@@ -185,12 +187,17 @@ final class Session {
 	}
 
 	/**
-	 * The `shutdown` callback: finish and keep the run.
+	 * The `shutdown` callback: finish, label and store the run.
 	 *
+	 * @param array<string, mixed>|null $last_error Injected for tests; defaults to error_get_last().
 	 * @return void
 	 */
-	public static function shutdown(): void {
-		self::finish();
+	public static function shutdown( ?array $last_error = null ): void {
+		$run = self::finish( $last_error );
+		if ( null !== $run ) {
+			// A failed save stores nothing and prints nothing (F7).
+			( new RunStore() )->save( Labeler::label( $run ) );
+		}
 	}
 
 	/**
