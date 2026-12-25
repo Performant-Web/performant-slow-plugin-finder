@@ -94,14 +94,14 @@ final class QueryReader {
 	}
 
 	/**
-	 * True when the innermost file outside core's includes folder is in this plugin.
+	 * True when the innermost file outside core's includes folder is in this plugin's src folder.
 	 *
 	 * @param string[]|null $files Call-stack files, innermost first.
 	 * @return bool
 	 */
 	private static function is_ours( ?array $files ): bool {
 		$core = wp_normalize_path( ABSPATH . 'wp-includes' ) . '/';
-		$ours = wp_normalize_path( PERFSLOW_DIR ) . '/';
+		$ours = wp_normalize_path( PERFSLOW_DIR ) . '/src/'; // Our code only, not vendor or test files in the same folder.
 		foreach ( (array) $files as $file ) {
 			$file = wp_normalize_path( $file );
 			if ( 0 === strpos( $file, $core ) ) {
