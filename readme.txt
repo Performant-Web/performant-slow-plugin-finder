@@ -18,3 +18,4 @@ Performant Slow Plugin Finder is in development and not yet released.
 = 0.1.0 =
 * In development.
 * Uninstall removes measurement tokens, and results unless "keep data" is ticked, on every site of a network. Activation stores nothing.
+* REST routes for the screen: start a measurement of a front-end address on this site, list results, delete results for one address or all. Administrators only (super admins on a network).
