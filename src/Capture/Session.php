@@ -189,11 +189,11 @@ final class Session {
 	/**
 	 * The `shutdown` callback: finish, label and store the run.
 	 *
-	 * @param array<string, mixed>|null $last_error Injected for tests; defaults to error_get_last().
+	 * @param mixed $last_error Injected for tests; WordPress passes an empty string here, which means none.
 	 * @return void
 	 */
-	public static function shutdown( ?array $last_error = null ): void {
-		$run = self::finish( $last_error );
+	public static function shutdown( $last_error = null ): void {
+		$run = self::finish( is_array( $last_error ) ? $last_error : null );
 		if ( null !== $run ) {
 			// A failed save stores nothing and prints nothing (F7).
 			( new RunStore() )->save( Labeler::label( $run ) );

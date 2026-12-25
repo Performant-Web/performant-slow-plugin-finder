@@ -1,9 +1,17 @@
 <?php
 /**
- * Test-only must-use file: two lab pages, /lab-redirect/ and /lab-fatal/.
+ * Test-only must-use file: three lab pages: /lab-redirect/, /lab-fatal/ and /lab-cached/.
  *
  * @package Performant\SlowPluginFinder
  */
+
+// A page cache's drop-in answers before WordPress, and so before our plugin, loads: /lab-cached/ does the same.
+$perfslow_lab_uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_parse_url( wp_unslash( $_SERVER['REQUEST_URI'] ), PHP_URL_PATH ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized,WordPress.WP.GlobalVariablesOverride -- Only compared, never output.
+if ( str_ends_with( trailingslashit( $perfslow_lab_uri ), '/lab-cached/' ) ) {
+	header( 'Content-Type: text/html; charset=utf-8' );
+	echo '<!DOCTYPE html><html><head><title>Cached</title></head><body>A page cache served this.</body></html>';
+	exit;
+}
 
 add_action(
 	'parse_request',

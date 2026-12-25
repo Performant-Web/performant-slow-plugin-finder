@@ -30,6 +30,9 @@ final class Plugin {
 
 		Lifecycle::register();
 		Rest\Routes::register();
+		if ( is_admin() ) {
+			Admin\ReportScreen::register();
+		}
 
 		/**
 		 * Fires once the plugin has booted.
