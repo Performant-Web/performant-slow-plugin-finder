@@ -1,0 +1,404 @@
+<?php
+/**
+ * Turns one finished run into the per-plugin report with its method labels (SPEC §9 #9, F2, F3, F6).
+ *
+ * @package Performant\SlowPluginFinder
+ */
+
+namespace Performant\SlowPluginFinder\Attribute;
+
+/**
+ * Pure: reads the run and what WordPress already has in memory. No storage, no query, no output.
+ */
+final class Labeler {
+
+	/**
+	 * Method keys, in the order the screen prints them.
+	 */
+	public const METHODS = array( 'call_stack', 'file_include', 'file_path', 'name_prefix' );
+
+	/**
+	 * Report rows by "kind|slug".
+	 *
+	 * @var array<string, array<string, mixed>>
+	 */
+	private $rows = array();
+
+	/**
+	 * Row keys whose load time could not be measured.
+	 *
+	 * @var array<string, bool>
+	 */
+	private $unmeasured = array();
+
+	/**
+	 * Path and URL mapper.
+	 *
+	 * @var PathMapper
+	 */
+	private $mapper;
+
+	/**
+	 * Label one run.
+	 *
+	 * @param array<string, mixed> $run What Session::finish() returns.
+	 * @return array<string, mixed> The same keys with `parts` replaced by `report`.
+	 */
+	public static function label( array $run ): array {
+		$labeler = new self();
+		$parts   = isset( $run['parts'] ) && is_array( $run['parts'] ) ? $run['parts'] : array();
+		$flags   = isset( $run['flags'] ) && is_array( $run['flags'] ) ? $run['flags'] : array();
+		unset( $run['parts'] );
+
+		$active = $labeler->seed();
+		if ( in_array( 'query-monitor', $active, true ) && ! in_array( 'query_monitor_active', $flags, true ) ) {
+			$flags[] = 'query_monitor_active';
+		}
+		$run['flags']  = $flags;
+		$run['report'] = $labeler->build( $parts );
+		return $run;
+	}
+
+	/**
+	 * Text for a method key.
+	 *
+	 * @param string $key One of METHODS.
+	 * @return string
+	 */
+	public static function method_text( string $key ): string {
+		switch ( $key ) {
+			case 'call_stack':
+				return __( 'queries: call stack', 'performant-slow-plugin-finder' );
+			case 'file_include':
+				return __( 'load time: plugin file include, not hooks', 'performant-slow-plugin-finder' );
+			case 'file_path':
+				return __( 'scripts and styles: file path', 'performant-slow-plugin-finder' );
+			case 'name_prefix':
+				return __( 'autoload: option name prefix', 'performant-slow-plugin-finder' );
+		}
+		return '';
+	}
+
+	/**
+	 * Text for a query whose call stack held more than one plugin.
+	 *
+	 * @return string
+	 */
+	public static function shared_text(): string {
+		return __( 'first plugin in the call stack', 'performant-slow-plugin-finder' );
+	}
+
+	/**
+	 * Create the rows for active plugins, the theme, core and unattributed.
+	 *
+	 * @return string[] Slugs of the active plugins.
+	 */
+	private function seed(): array {
+		$this->mapper = new PathMapper();
+
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+		$installed = get_plugins();
+		$files     = (array) get_option( 'active_plugins', array() );
+		if ( is_multisite() ) {
+			$files = array_merge( $files, array_keys( (array) get_site_option( 'active_sitewide_plugins', array() ) ) );
+		}
+		$slugs = array();
+		foreach ( $files as $file ) {
+			$file = (string) $file;
+			$slug = self::plugin_slug( $file );
+			$head = $installed[ $file ] ?? array();
+			$this->row( 'plugin', $slug, (string) ( $head['Name'] ?? '' ), (string) ( $head['Version'] ?? '' ) );
+			$slugs[] = $slug;
+		}
+
+		$theme = wp_get_theme();
+		$this->row( 'theme', $theme->get_stylesheet(), (string) $theme->get( 'Name' ), (string) $theme->get( 'Version' ) );
+		$parent = $theme->parent();
+		if ( $parent ) {
+			$this->row( 'theme', $parent->get_stylesheet(), (string) $parent->get( 'Name' ), (string) $parent->get( 'Version' ) );
+		}
+		$this->row( 'core', 'core', 'WordPress' );
+		$this->row( 'unattributed', 'unattributed', '' );
+		return $slugs;
+	}
+
+	/**
+	 * Folder name of a plugin, or the file name of a single-file plugin (as the mapper reports it).
+	 *
+	 * @param string $file Plugin file relative to the plugins folder.
+	 * @return string
+	 */
+	private static function plugin_slug( string $file ): string {
+		$dir = dirname( $file );
+		return '.' === $dir ? $file : (string) strtok( $file, '/' );
+	}
+
+	/**
+	 * Get or create a row.
+	 *
+	 * @param string $kind    Row kind.
+	 * @param string $slug    Slug.
+	 * @param string $name    Display name; the slug when empty.
+	 * @param string $version Version from the header.
+	 * @return string The row key.
+	 */
+	private function row( string $kind, string $slug, string $name = '', string $version = '' ): string {
+		$key = $kind . '|' . $slug;
+		if ( ! isset( $this->rows[ $key ] ) ) {
+			$this->rows[ $key ] = array(
+				'kind'           => $kind,
+				'slug'           => $slug,
+				'name'           => '' === $name && 'unattributed' !== $kind ? $slug : $name,
+				'version'        => $version,
+				'queries'        => 0,
+				'query_ms'       => 0.0,
+				'load_ms'        => ( 'plugin' === $kind || 'mu-plugin' === $kind ) ? 0.0 : null,
+				'scripts'        => 0,
+				'styles'         => 0,
+				'autoload_bytes' => 0,
+				'shared_stack'   => 0,
+			);
+		}
+		return $key;
+	}
+
+	/**
+	 * Row key for a mapped result; unknown goes to unattributed.
+	 *
+	 * @param array{kind: string, slug: string} $hit Mapper result.
+	 * @return string
+	 */
+	private function key_for( array $hit ): string {
+		switch ( $hit['kind'] ) {
+			case 'plugin':
+			case 'mu-plugin':
+			case 'theme':
+				return $this->row( $hit['kind'], $hit['slug'] );
+			case 'core':
+				return $this->row( 'core', 'core' );
+		}
+		return $this->row( 'unattributed', 'unattributed' );
+	}
+
+	/**
+	 * Fill the rows from the parts and shape the report.
+	 *
+	 * @param array<string, mixed> $parts Reader data by part.
+	 * @return array<string, mixed>
+	 */
+	private function build( array $parts ): array {
+		$own = $this->queries( $this->list_of( $parts, 'queries', 'rows' ), (int) ( $parts['queries']['unsaved'] ?? 0 ) );
+		$this->load( $parts['load'] ?? array() );
+		$this->assets( $this->list_of( $parts, 'assets' ) );
+		$unknown = $this->autoload( $this->list_of( $parts, 'autoload' ) );
+
+		foreach ( $this->unmeasured as $key => $true ) {
+			$this->rows[ $key ]['load_ms'] = null;
+		}
+		return array(
+			'rows'                   => $this->ordered(),
+			'own_queries'            => $own,
+			'autoload_unknown_bytes' => $unknown,
+			'methods'                => self::METHODS,
+		);
+	}
+
+	/**
+	 * A list inside a part, or an empty one.
+	 *
+	 * @param array<string, mixed> $parts Parts.
+	 * @param string               $part  Part name.
+	 * @param string|null          $sub   Key inside the part, when it is not the list itself.
+	 * @return array<int, mixed>
+	 */
+	private function list_of( array $parts, string $part, ?string $sub = null ): array {
+		$data = $parts[ $part ] ?? array();
+		$data = null === $sub ? $data : ( is_array( $data ) ? ( $data[ $sub ] ?? array() ) : array() );
+		return is_array( $data ) ? $data : array();
+	}
+
+	/**
+	 * Count queries by the first plugin, mu-plugin or theme in the stack.
+	 *
+	 * @param array<int, mixed> $rows    Query rows.
+	 * @param int               $unsaved Queries not saved.
+	 * @return int Queries that are ours (left out).
+	 */
+	private function queries( array $rows, int $unsaved ): int {
+		$own = 0;
+		foreach ( $rows as $query ) {
+			if ( ! is_array( $query ) ) {
+				continue;
+			}
+			if ( ! empty( $query['ours'] ) ) {
+				++$own;
+				continue;
+			}
+			$key = $this->query_owner( $query['files'] ?? null );
+			++$this->rows[ $key ]['queries'];
+			$this->rows[ $key ]['query_ms'] = round( $this->rows[ $key ]['query_ms'] + (float) ( $query['ms'] ?? 0 ), 3 );
+		}
+		if ( $unsaved > 0 ) {
+			$this->rows[ $this->row( 'unattributed', 'unattributed' ) ]['queries'] += $unsaved;
+		}
+		return $own;
+	}
+
+	/**
+	 * Row key that owns one query; raises `shared_stack` when several plugins are in the stack.
+	 *
+	 * @param mixed $files Call-stack files, innermost first, or null.
+	 * @return string
+	 */
+	private function query_owner( $files ): string {
+		if ( ! is_array( $files ) || ! $files ) {
+			return $this->row( 'unattributed', 'unattributed' );
+		}
+		$owners = array();
+		$kinds  = array();
+		foreach ( $files as $file ) {
+			$hit     = $this->mapper->map_file( (string) $file );
+			$kinds[] = $hit['kind'];
+			if ( in_array( $hit['kind'], array( 'plugin', 'mu-plugin', 'theme' ), true ) ) {
+				$owners[ $hit['kind'] . '|' . $hit['slug'] ] = $hit;
+			}
+		}
+		if ( $owners ) {
+			$first = reset( $owners );
+			$key   = $this->key_for( $first );
+			if ( count( $owners ) > 1 ) {
+				++$this->rows[ $key ]['shared_stack'];
+			}
+			return $key;
+		}
+		return array( 'core' ) === array_values( array_unique( $kinds ) ) ? $this->row( 'core', 'core' ) : $this->row( 'unattributed', 'unattributed' );
+	}
+
+	/**
+	 * Add file include time to plugin rows; mark files that could not be timed.
+	 *
+	 * @param mixed $load The load part.
+	 * @return void
+	 */
+	private function load( $load ): void {
+		$load = is_array( $load ) ? $load : array();
+		foreach ( (array) ( $load['timed'] ?? array() ) as $entry ) {
+			$hit = $this->mapper->map_file( (string) ( $entry['file'] ?? '' ) );
+			if ( 'plugin' === $hit['kind'] || 'mu-plugin' === $hit['kind'] ) {
+				$key = $this->key_for( $hit );
+				$this->add_load( $key, (float) ( $entry['ms'] ?? 0 ) );
+			}
+		}
+		foreach ( (array) ( $load['not_measured'] ?? array() ) as $file ) {
+			$hit = $this->mapper->map_file( (string) $file );
+			if ( 'plugin' === $hit['kind'] || 'mu-plugin' === $hit['kind'] ) {
+				$this->unmeasured[ $this->key_for( $hit ) ] = true;
+			}
+		}
+	}
+
+	/**
+	 * Add milliseconds to a row's load time.
+	 *
+	 * @param string $key Row key.
+	 * @param float  $ms  Milliseconds.
+	 * @return void
+	 */
+	private function add_load( string $key, float $ms ): void {
+		$this->rows[ $key ]['load_ms'] = round( (float) $this->rows[ $key ]['load_ms'] + $ms, 3 );
+	}
+
+	/**
+	 * Count printed scripts and styles by src path.
+	 *
+	 * @param array<int, mixed> $assets Asset rows.
+	 * @return void
+	 */
+	private function assets( array $assets ): void {
+		foreach ( $assets as $asset ) {
+			if ( ! is_array( $asset ) ) {
+				continue;
+			}
+			$key   = $this->key_for( $this->mapper->map_url( (string) ( $asset['src'] ?? '' ) ) );
+			$field = 'style' === ( $asset['type'] ?? '' ) ? 'styles' : 'scripts';
+			++$this->rows[ $key ][ $field ];
+		}
+	}
+
+	/**
+	 * Add autoloaded bytes to the plugin or theme whose slug prefixes the option name.
+	 *
+	 * @param array<int, mixed> $options Rows of name and bytes.
+	 * @return int Bytes matching nobody.
+	 */
+	private function autoload( array $options ): int {
+		$prefixes = array();
+		foreach ( $this->rows as $key => $row ) {
+			if ( in_array( $row['kind'], array( 'plugin', 'mu-plugin', 'theme' ), true ) ) {
+				$prefixes[ $key ] = str_replace( '-', '_', strtolower( (string) preg_replace( '/\.php$/', '', $row['slug'] ) ) );
+			}
+		}
+		$unknown = 0;
+		foreach ( $options as $option ) {
+			$name  = strtolower( (string) ( $option['name'] ?? '' ) );
+			$bytes = (int) ( $option['bytes'] ?? 0 );
+			$key   = $this->option_owner( $name, $prefixes );
+			if ( null === $key ) {
+				$unknown += $bytes;
+			} else {
+				$this->rows[ $key ]['autoload_bytes'] += $bytes;
+			}
+		}
+		return $unknown;
+	}
+
+	/**
+	 * Row key for an option name: theme mods first, then the longest slug prefix.
+	 *
+	 * @param string                $name     Lowercased option name.
+	 * @param array<string, string> $prefixes Normalised slug by row key.
+	 * @return string|null
+	 */
+	private function option_owner( string $name, array $prefixes ): ?string {
+		$best = null;
+		$len  = 0;
+		foreach ( $prefixes as $key => $prefix ) {
+			if ( 'theme' === $this->rows[ $key ]['kind'] && 'theme_mods_' . strtolower( $this->rows[ $key ]['slug'] ) === $name ) {
+				return $key;
+			}
+			$hit = '' !== $prefix && ( $name === $prefix || 0 === strpos( $name, $prefix . '_' ) );
+			if ( $hit && strlen( $prefix ) > $len ) {
+				$best = $key;
+				$len  = strlen( $prefix );
+			}
+		}
+		return $best;
+	}
+
+	/**
+	 * Rows in report order: plugins and mu-plugins by slug, themes, core, unattributed.
+	 *
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function ordered(): array {
+		$groups = array(
+			'code'         => array(),
+			'theme'        => array(),
+			'core'         => array(),
+			'unattributed' => array(),
+		);
+		foreach ( $this->rows as $row ) {
+			$group              = in_array( $row['kind'], array( 'plugin', 'mu-plugin' ), true ) ? 'code' : $row['kind'];
+			$groups[ $group ][] = $row;
+		}
+		usort(
+			$groups['code'],
+			static function ( array $a, array $b ): int {
+				return strcmp( $a['slug'], $b['slug'] );
+			}
+		);
+		return array_merge( ...array_values( $groups ) );
+	}
+}
