@@ -17,3 +17,4 @@ Performant Slow Plugin Finder is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Uninstall removes measurement tokens, and results unless "keep data" is ticked, on every site of a network. Activation stores nothing.
