@@ -395,11 +395,7 @@ final class ReportScreen {
 	 * @param array<int, mixed> $flags Flags of the run.
 	 */
 	private static function flag_notices( array $flags ): void {
-		$texts = array(
-			'queries_not_saved'    => __( 'This site sets SAVEQUERIES to false, so queries could not be read. Fix: remove that line from wp-config.php while measuring.', 'performant-slow-plugin-finder' ),
-			'autoload_failed'      => __( 'The autoloaded options could not be read, so the Autoloaded column may be incomplete. Fix: measure again.', 'performant-slow-plugin-finder' ),
-			'query_monitor_active' => __( 'Query Monitor is active; its own work is included in the figures.', 'performant-slow-plugin-finder' ),
-		);
+		$texts = Labeler::flag_texts();
 		foreach ( $texts as $flag => $text ) {
 			if ( in_array( $flag, $flags, true ) ) {
 				echo '<div class="notice notice-warning"><p>' . esc_html( $text ) . '</p></div>';
