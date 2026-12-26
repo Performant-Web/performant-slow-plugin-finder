@@ -11,7 +11,67 @@ See which plugin adds database queries, load time, scripts, styles and autoloade
 
 == Description ==
 
-Performant Slow Plugin Finder is in development and not yet released.
+Performant Slow Plugin Finder shows which plugin adds to a page's load time. For one address on your site it lists, per plugin: database queries, query time, load time, scripts, styles and autoloaded bytes. Each figure says how it was found, so you can tell a measured number from an estimate.
+
+Measured only when you ask. Nothing runs on normal page loads: a visit to your site adds no queries and no output. You start a measurement from Tools → Slow Plugin Finder, by entering an address on your own site and pressing Measure.
+
+Kept so you can compare. The results of the last 10 runs are kept for each of up to 50 addresses. Compare two runs of one address to see the signed difference for each plugin before and after a change. A plugin that is not active in one of the runs is marked "not active".
+
+Honest labels. Figures that could not be measured exactly are labelled as estimates, in plain words, and the screen says why. Where a query's call stack held more than one plugin, it says "first plugin in the call stack".
+
+Optional early loader. Plugins that load before this one are not timed unless you install the early loader from the screen. It writes one file to mu-plugins and does nothing unless a measurement was asked for. "Remove" deletes it.
+
+WP-CLI. `wp slow-plugin-finder measure <url> --user=<administrator>` measures one page of this site and prints the table. `wp slow-plugin-finder list` and `wp slow-plugin-finder compare <run> <run>` print stored results. Add `--format=json` or `--format=csv` for other formats.
+
+Measuring slows the measured page. That is the cost of the measurement, and the screen says so while it runs. Compare results from the same conditions.
+
+Works with Query Monitor. Both may be active; the report notes when Query Monitor's own work is included in the figures.
+
+== Frequently Asked Questions ==
+
+= No result arrived within 30 seconds. What now? =
+
+A page cache served this page without running WordPress. Fix: exclude addresses containing `perfslow_run` from the page cache, or clear it and measure again. Or the page failed or redirected. Fix: open the address in a browser and check it loads.
+
+= What does "not measured" mean? =
+
+not measured: install the early loader
+
+Plugins that load before Performant Slow Plugin Finder are not timed until you install the early loader from the Tools → Slow Plugin Finder screen. If the mu-plugins folder is not writable, the screen shows the file to create by hand.
+
+= Why does a note say queries could not be read? =
+
+This site sets SAVEQUERIES to false, so queries could not be read. Fix: remove that line from wp-config.php while measuring.
+
+= Why does a note say the autoloaded options may be incomplete? =
+
+The autoloaded options could not be read, so the Autoloaded column may be incomplete. Fix: measure again.
+
+= Does Query Monitor change the figures? =
+
+Query Monitor is active; its own work is included in the figures.
+
+= Does it slow my site? =
+
+No. Nothing runs unless an administrator asks for a measurement. Only the measured page is slower, and only during that measurement.
+
+= Can I use it with a page cache? =
+
+Yes. A measured address carries a `perfslow_run` query string, which most page caches skip. If yours does not, exclude addresses containing `perfslow_run` from the cache, as the message above says.
+
+= Who can measure? =
+
+Only a logged-in administrator (`manage_options`; a super admin on a network). Results are stored per site.
+
+== External services ==
+
+None. The measured page is loaded by your own browser from your own site.
+
+== Privacy ==
+
+Performant Slow Plugin Finder stores no personal data. When an administrator measures a page of this site, it stores the page's path without any query string, times, counts, plugin folder names and versions, and option names and sizes. It does not store cookies, request bodies, headers, IP addresses, user names or option values, and it sends nothing off this site.
+
+Uninstalling removes its stored results and measurement tokens, unless you tick "Keep measurement results when the plugin is deleted". The early loader file is removed in every case if the plugin wrote it.
 
 == Changelog ==
 
