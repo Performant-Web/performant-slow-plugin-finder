@@ -140,7 +140,7 @@ How these were chosen: the research notes that people search "slow plugin" and "
    - [ ] Given a request with a malformed token (not 32 hex characters), then it adds 0 queries.
    - [ ] Given a request with a well-formed but wrong token, then it adds at most 1 query (the token check) and records nothing.
 9. **F9. WP-CLI.**
-   - [ ] Given `wp slow-plugin-finder measure <url>`, then it runs one measurement and prints the table, with `--format=json`.
+   - [ ] Given `wp slow-plugin-finder measure <url>`, then it runs one measurement and prints the table, with `--format=json`. It needs `--user=<administrator>`; the command itself requests the address (this site's host only) with a 5-minute logged-in cookie for that user, never stored, printed or logged.
    - [ ] Given `list` and `compare <run> <run>`, then they print what the screen shows.
 
 ## 9. Design
