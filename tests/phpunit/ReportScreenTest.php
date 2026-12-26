@@ -78,6 +78,15 @@ class ReportScreenTest extends WP_UnitTestCase {
 		$this->assertTrue( wp_script_is( 'perfslow-report-screen', 'enqueued' ) );
 	}
 
+	public function test_delete_confirm_strings_are_in_the_inline_config() {
+		$this->as_role( 'administrator' );
+		ReportScreen::add_page();
+		ReportScreen::enqueue( ReportScreen::hook() );
+		$inline = implode( "\n", (array) wp_scripts()->get_data( 'perfslow-report-screen', 'before' ) );
+		$this->assertMatchesRegularExpression( '/"confirmOne":"[^"]*%s[^"]*"/', $inline, 'Delete results must name the address in its confirm().' );
+		$this->assertMatchesRegularExpression( '/"confirmAll":"[^"]+"/', $inline, 'Delete all results must name what will go.' );
+	}
+
 	public function test_empty_state_and_no_figures_print_zero_and_not_measured() {
 		$this->as_role( 'administrator' );
 		$this->assertStringContainsString( 'No measurements yet.', $this->render() );
