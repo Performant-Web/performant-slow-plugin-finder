@@ -63,6 +63,15 @@ class LoadTimerTest extends WP_UnitTestCase {
 		$this->assertContains( '/mu/early.php', $files );
 	}
 
+	public function test_not_measured_is_a_list_of_plugin_main_files() {
+		// The report and Labeler read not_measured as a plain list of paths, with no per-file ms key.
+		$not = LoadTimer::not_measured( array( '/p/a/a.php', '/p/b/b.php', '/p/c/c.php' ) );
+		$this->assertSame( array_values( $not ), $not );
+		foreach ( $not as $file ) {
+			$this->assertStringEndsWith( '.php', $file );
+		}
+	}
+
 	public function test_inactive_session_adds_nothing_and_no_query() {
 		global $wpdb;
 		Session::reset();
