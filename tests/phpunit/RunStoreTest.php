@@ -103,6 +103,46 @@ class RunStoreTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $store->paths() );
 	}
 
+	public function test_save_returns_zero_when_the_run_is_older_than_the_kept_ones() {
+		$store = new RunStore();
+		for ( $i = 0; $i < 10; $i++ ) {
+			$store->save( $this->run_at( '/a', 100 + $i ) );
+		}
+		$before = $store->runs( '/a' );
+
+		$this->assertSame( 0, $store->save( $this->run_at( '/a', 50 ) ) );
+		$this->assertSame( $before, $store->runs( '/a' ) );
+	}
+
+	public function test_save_returns_zero_when_the_url_cap_evicts_its_address() {
+		$store = new RunStore();
+		add_filter( 'perfslow_max_urls', static fn() => 1 );
+		$store->save( $this->run_at( '/a', 200 ) );
+
+		$this->assertSame( 0, $store->save( $this->run_at( '/b', 100 ) ) );
+		$this->assertFalse( get_option( Lifecycle::RUN_OPTION_PREFIX . md5( '/b' ) ) );
+		$this->assertSame( array( '/a' ), wp_list_pluck( $store->paths(), 'path' ) );
+	}
+
+	public function test_get_returns_the_saved_run_by_id() {
+		$store = new RunStore();
+		$store->save( $this->run_at( '/a', 5 ) );
+		$id = $store->save( $this->run_at( '/b', 6 ) );
+
+		$this->assertSame( '/b', $store->get( $id )['path'] );
+		$this->assertSame( 6, $store->get( $id )['time'] );
+		$this->assertNull( $store->get( $id + 100 ) );
+	}
+
+	public function test_paths_with_the_same_last_time_sort_by_path_ascending() {
+		$store = new RunStore();
+		$store->save( $this->run_at( '/z', 300 ) );
+		$store->save( $this->run_at( '/m', 300 ) );
+		$store->save( $this->run_at( '/b', 100 ) );
+
+		$this->assertSame( array( '/m', '/z', '/b' ), wp_list_pluck( $store->paths(), 'path' ) );
+	}
+
 	public function test_empty_states() {
 		$store = new RunStore();
 		$this->assertSame( array(), $store->paths() );
