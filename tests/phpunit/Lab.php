@@ -9,6 +9,7 @@ namespace Performant\SlowPluginFinder\Tests;
 
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use RuntimeException;
 
 /**
  * Not a test case: static helpers shared by tests.
@@ -52,11 +53,16 @@ class Lab {
 	 * Copies lab-queries outside WP_PLUGIN_DIR, links it as lab-symlinked and registers the real path.
 	 *
 	 * @param string $name Plugin folder name (lab-queries).
+	 * @throws RuntimeException When the copy or the link fails.
 	 */
 	public static function install_symlinked( string $name ): void {
 		$target = self::temp_dir() . '/' . $name;
 		self::copy_dir( self::fixtures() . '/plugins/' . $name, $target );
-		symlink( $target, WP_PLUGIN_DIR . '/' . self::LINK_NAME );
+		$link = WP_PLUGIN_DIR . '/' . self::LINK_NAME;
+		// Fail loudly: a filesystem without symlinks must give a red test, never a silent pass.
+		if ( ! @symlink( $target, $link ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged,WordPress.WP.AlternativeFunctions.file_system_operations_symlink
+			throw new RuntimeException( 'Lab could not create the symlink ' . $link ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+		}
 		wp_register_plugin_realpath( WP_PLUGIN_DIR . '/' . self::LINK_NAME . '/' . $name . '.php' );
 	}
 
@@ -78,6 +84,7 @@ class Lab {
 			wp_delete_file( WPMU_PLUGIN_DIR . '/' . $file );
 		}
 		self::delete_dir( dirname( self::cache_file() ) );
+
 		self::delete_dir( self::temp_dir() );
 		delete_option( 'lab_queries_a' );
 		delete_option( 'lab_queries_b' );
@@ -98,6 +105,7 @@ class Lab {
 	 *
 	 * @param string $from Source folder.
 	 * @param string $to   Destination folder.
+	 * @throws RuntimeException When a file cannot be copied.
 	 */
 	private static function copy_dir( string $from, string $to ): void {
 		wp_mkdir_p( $to );
@@ -105,7 +113,11 @@ class Lab {
 			if ( '.' === $item || '..' === $item ) {
 				continue;
 			}
-			is_dir( "$from/$item" ) ? self::copy_dir( "$from/$item", "$to/$item" ) : copy( "$from/$item", "$to/$item" );
+			if ( is_dir( "$from/$item" ) ) {
+				self::copy_dir( "$from/$item", "$to/$item" );
+			} elseif ( ! copy( "$from/$item", "$to/$item" ) ) {
+				throw new RuntimeException( 'Lab could not copy ' . "$from/$item" ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+			}
 		}
 	}
 

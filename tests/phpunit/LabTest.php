@@ -107,7 +107,27 @@ class LabTest extends WP_UnitTestCase {
 		}
 		$this->assertFalse( is_link( WP_PLUGIN_DIR . '/lab-symlinked' ) );
 		$this->assertFileDoesNotExist( Lab::cache_file() );
+		// Literal paths, not read from the helper, so a helper that forgets a folder is caught.
+		$this->assertDirectoryDoesNotExist( WP_CONTENT_DIR . '/cache/lab' );
+		$this->assertDirectoryDoesNotExist( get_temp_dir() . 'perfslow-lab' );
 		$this->assertFalse( get_option( 'lab_queries_a' ) );
 		$this->assertFalse( get_option( 'lab_queries_b' ) );
+	}
+
+	public function test_install_symlinked_throws_when_the_link_cannot_be_made() {
+		// A real folder already sits where the link goes, so symlink() returns false.
+		$blocker = WP_PLUGIN_DIR . '/lab-symlinked';
+		wp_mkdir_p( $blocker );
+		try {
+			$this->expectException( \RuntimeException::class );
+			$this->expectExceptionMessage( $blocker );
+			Lab::install_symlinked( 'lab-queries' );
+		} finally {
+			rmdir( $blocker ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+		}
+	}
+
+	public function test_no_lab_test_is_skipped() {
+		$this->assertDoesNotMatchRegularExpression( '/mark[T]estSkipped/', (string) file_get_contents( __FILE__ ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 	}
 }
