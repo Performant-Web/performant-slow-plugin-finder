@@ -8,7 +8,9 @@ const PLUGIN = 'performant-slow-plugin-finder/performant-slow-plugin-finder';
 
 type Entry = { key: string; label: string };
 
-const OURS: Entry[] = [];
+const OURS: Entry[] = [
+	{ key: 'tools.php → tools.php?page=performant-slow-plugin-finder', label: 'Slow Plugin Finder' },
+];
 
 async function menuSnapshot( page: Page ): Promise< Entry[] > {
 	await page.goto( '/wp-admin/index.php' );
