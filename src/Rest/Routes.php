@@ -7,6 +7,7 @@
 
 namespace Performant\SlowPluginFinder\Rest;
 
+use Performant\SlowPluginFinder\Diagnostics;
 use Performant\SlowPluginFinder\Report\RunStore;
 use Performant\SlowPluginFinder\Request\TokenGuard;
 use Performant\SlowPluginFinder\Token\Store;
@@ -30,7 +31,7 @@ final class Routes {
 	}
 
 	/**
-	 * Register the three routes.
+	 * Register the routes.
 	 */
 	public static function register_routes(): void {
 		register_rest_route(
@@ -76,6 +77,24 @@ final class Routes {
 				),
 			)
 		);
+		register_rest_route(
+			self::NAMESPACE,
+			'/diagnostics',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( self::class, 'diagnostics' ),
+				'permission_callback' => array( self::class, 'permission' ),
+			)
+		);
+	}
+
+	/**
+	 * GET /diagnostics: the support block as text.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public static function diagnostics(): WP_REST_Response {
+		return new WP_REST_Response( array( 'text' => Diagnostics::text() ) );
 	}
 
 	/**

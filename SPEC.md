@@ -160,7 +160,7 @@ How these were chosen: the research notes that people search "slow plugin" and "
 | 9 | `Attribute\Labeler` | attach the method label and "unattributed" to each figure | PathMapper |
 | 10 | `Report\RunStore` | store runs per URL with the caps | WordPress options |
 | 11 | `Report\Comparer` | two runs side by side | RunStore |
-| 12 | `Admin\ReportScreen` | measure form, report table, compare, delete | RunStore, Comparer (compare table in `Admin\CompareTable`) |
+| 12 | `Admin\ReportScreen` | measure form, report table, compare, delete | RunStore, Comparer (compare table in `Admin\CompareTable`; Copy diagnostics panel in `Admin\DiagnosticsPanel`) |
 | 13 | `Loader\MuInstaller` | write or remove the early-loader file | none |
 | 14 | `Cli\Command` | `wp slow-plugin-finder` | RunStore, Session, Cli\Rows, Cli\Measurer |
 | 15 | `Cli\Rows` | the rows and labels `list` and `compare` print | RunStore (its data), Labeler |
@@ -181,7 +181,7 @@ How these were chosen: the research notes that people search "slow plugin" and "
 No custom table: at most 50 small options (§12 tests the cap).
 
 - **Hooks:** `plugin_loaded`, `init`, `shutdown`, `wp_print_footer_scripts`; filters `perfslow_max_runs`, `perfslow_max_urls`.
-- **REST:** `POST /performant-slow-plugin-finder/v1/measure` (creates the token, returns the address to load), `GET /runs`, `DELETE /runs`; capability `manage_options`, nonce, schema-validated.
+- **REST:** `POST /performant-slow-plugin-finder/v1/measure` (creates the token, returns the address to load), `GET /runs`, `DELETE /runs`, `GET /diagnostics` (the Copy diagnostics text, fetched on click); capability `manage_options`, nonce, schema-validated.
 - **Admin UI:** one submenu under Tools; native list table; empty, loading and error states; each flagged plugin shows a cause and a fix with a link to the matching guide on performantweb.com.
 
 | Component (path) | Flows (§8) | Roles |
