@@ -144,6 +144,9 @@ final class ReportScreen {
 						__( 'The page failed or redirected. Fix: open the address in a new tab and check it loads.', 'performant-slow-plugin-finder' ),
 					),
 					'requestFail' => __( 'The measurement could not be started.', 'performant-slow-plugin-finder' ),
+					/* translators: %s: the address whose stored results will be deleted. */
+					'confirmOne'  => __( 'Delete the stored results for %s?', 'performant-slow-plugin-finder' ),
+					'confirmAll'  => __( 'Delete all stored results for every address?', 'performant-slow-plugin-finder' ),
 				)
 			) . ';',
 			'before'
