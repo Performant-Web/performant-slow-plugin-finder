@@ -8,6 +8,7 @@
 namespace Performant\SlowPluginFinder\Tests;
 
 use Performant\SlowPluginFinder\Lifecycle;
+use Performant\SlowPluginFinder\Loader\MuInstaller;
 use WP_UnitTestCase;
 
 /**
@@ -94,6 +95,33 @@ class LifecycleTest extends WP_UnitTestCase {
 		switch_to_blog( $second );
 		$this->assertSame( array( 'perfslow_runner_x_other' ), $this->our_option_names() );
 		restore_current_blog();
+	}
+
+	public function test_uninstall_removes_our_loader_with_and_without_keep_data() {
+		$dir = get_temp_dir() . 'perfslow-mu-' . wp_generate_password( 8, false );
+		foreach ( array( '0', '1' ) as $keep ) {
+			update_option( Lifecycle::OPTION_KEEP_DATA, $keep );
+			$loader = new MuInstaller( $dir );
+			$this->assertTrue( $loader->install() );
+
+			Lifecycle::uninstall( $loader );
+
+			$this->assertSame( 'absent', $loader->status(), 'Keep data: ' . $keep );
+		}
+		rmdir( $dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+	}
+
+	public function test_uninstall_leaves_a_foreign_loader() {
+		$dir = get_temp_dir() . 'perfslow-mu-' . wp_generate_password( 8, false );
+		mkdir( $dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
+		$file = $dir . '/' . MuInstaller::FILE_NAME;
+		file_put_contents( $file, "<?php\n// Theirs.\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+
+		Lifecycle::uninstall( new MuInstaller( $dir ) );
+
+		$this->assertSame( "<?php\n// Theirs.\n", file_get_contents( $file ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		unlink( $file ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink
+		rmdir( $dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
 	}
 
 	/**

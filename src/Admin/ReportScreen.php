@@ -9,6 +9,7 @@ namespace Performant\SlowPluginFinder\Admin;
 
 use Performant\SlowPluginFinder\Attribute\Labeler;
 use Performant\SlowPluginFinder\Lifecycle;
+use Performant\SlowPluginFinder\Loader\MuInstaller;
 use Performant\SlowPluginFinder\Report\Comparer;
 use Performant\SlowPluginFinder\Report\RunStore;
 use Performant\SlowPluginFinder\Rest\Routes;
@@ -36,6 +37,7 @@ final class ReportScreen {
 		add_action( 'admin_menu', array( self::class, 'add_page' ) );
 		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue' ) );
 		add_action( 'admin_post_perfslow_keep_data', array( self::class, 'save_keep_data' ) );
+		add_action( 'admin_post_perfslow_loader', array( self::class, 'save_loader' ) );
 	}
 
 	/**
@@ -58,6 +60,27 @@ final class ReportScreen {
 		$keep = isset( $_POST['keep_data'] ) && '1' === $_POST['keep_data']; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Checked above.
 		update_option( Lifecycle::OPTION_KEEP_DATA, $keep ? 1 : 0, false );
 		if ( wp_safe_redirect( admin_url( 'tools.php?page=' . self::SLUG ) ) ) {
+			exit;
+		}
+	}
+
+	/**
+	 * Install or remove the early loader on the owner's press (F6, SPEC §6.6): nonce and capability first.
+	 *
+	 * @param mixed $installer The installer; injected for tests (admin-post passes an empty string).
+	 */
+	public static function save_loader( $installer = null ): void {
+		check_admin_referer( 'perfslow_loader' );
+		if ( ! current_user_can( self::capability() ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'performant-slow-plugin-finder' ), '', array( 'response' => 403 ) );
+		}
+		$installer = $installer instanceof MuInstaller ? $installer : new MuInstaller();
+		$result    = isset( $_POST['loader'] ) && 'remove' === $_POST['loader'] ? $installer->remove() : $installer->install(); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Checked above.
+		$url       = admin_url( 'tools.php?page=' . self::SLUG );
+		if ( $result instanceof WP_Error ) {
+			$url = add_query_arg( 'loader_error', $result->get_error_code(), $url );
+		}
+		if ( wp_safe_redirect( $url ) ) {
 			exit;
 		}
 	}
@@ -156,6 +179,7 @@ final class ReportScreen {
 		if ( '' !== $path ) {
 			self::runs_list( $store, $path );
 		}
+		self::loader_section( new MuInstaller() );
 		self::keep_data_form();
 		echo '</div>';
 	}
@@ -271,6 +295,31 @@ final class ReportScreen {
 			echo '<li><label><input type="checkbox" class="perfslow-pick" value="' . (int) $run['id'] . '"> ' . esc_html( $label ) . '</label></li>';
 		}
 		echo '</ul><button type="submit" class="button" id="perfslow-compare-go" disabled>' . esc_html__( 'Compare', 'performant-slow-plugin-finder' ) . '</button></form>';
+	}
+
+	/**
+	 * The early loader's status and its button; the contents to place by hand when the folder is not writable (F6).
+	 *
+	 * @param MuInstaller $installer The installer.
+	 */
+	public static function loader_section( MuInstaller $installer ): void {
+		$status = $installer->status();
+		$error  = isset( $_GET['loader_error'] ) ? sanitize_key( wp_unslash( $_GET['loader_error'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only picks a message.
+		echo '<h2>' . esc_html__( 'Early loader', 'performant-slow-plugin-finder' ) . '</h2>';
+		if ( 'perfslow_loader_foreign' === $error || 'foreign' === $status ) {
+			echo '<div class="notice notice-warning inline"><p>' . esc_html__( 'A file with the early loader\'s name exists but was not written by this plugin, so it was left as it is.', 'performant-slow-plugin-finder' ) . '</p></div>';
+		}
+		echo '<p id="perfslow-loader-status">' . esc_html( 'ours' === $status ? __( 'Installed.', 'performant-slow-plugin-finder' ) : __( 'Not installed: plugins that load before this one are not timed.', 'performant-slow-plugin-finder' ) ) . '</p>';
+		if ( 'foreign' !== $status ) {
+			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+			echo '<input type="hidden" name="action" value="perfslow_loader"><input type="hidden" name="loader" value="' . ( 'ours' === $status ? 'remove' : 'install' ) . '">';
+			wp_nonce_field( 'perfslow_loader' );
+			echo '<p><button type="submit" class="button">' . esc_html( 'ours' === $status ? __( 'Remove', 'performant-slow-plugin-finder' ) : __( 'Install early loader', 'performant-slow-plugin-finder' ) ) . '</button></p></form>';
+		}
+		if ( 'perfslow_loader_not_writable' === $error && 'ours' !== $status ) {
+			echo '<p>' . esc_html__( 'The mu-plugins folder is not writable. Create this file by hand:', 'performant-slow-plugin-finder' ) . ' <code>' . esc_html( $installer->path() ) . '</code></p>';
+			echo '<textarea id="perfslow-loader-contents" class="large-text code" rows="20" readonly>' . esc_textarea( $installer->contents() ) . '</textarea>';
+		}
 	}
 
 	/**
