@@ -112,7 +112,7 @@ class CliCommandTest extends WP_UnitTestCase {
 		$this->assertSame( wp_date( 'Y-m-d H:i:s', 3000 ), $this->printed[0][2][0]['last'] );
 	}
 
-	public function test_list_with_path_json_gives_runs_newest_first_with_report_keys() {
+	public function test_list_with_address_json_gives_runs_newest_first_with_report_keys() {
 		$first  = $this->run_of( '/', 1000, 1 );
 		$second = $this->run_of( '/', 2000, 1 );
 		$this->command()->list_(
@@ -129,7 +129,7 @@ class CliCommandTest extends WP_UnitTestCase {
 		$this->assertSame( Labeler::METHODS, $this->printed[0][2][0]['report']['methods'] );
 	}
 
-	public function test_list_with_path_table_prints_latest_report_and_method_lines() {
+	public function test_list_with_address_table_prints_latest_report_and_method_lines() {
 		$this->run_of( '/', 1000, 5, array( $this->row( 'core', 'core', 2 ) ) );
 		$this->command()->list_( array(), array( 'address' => '/' ) );
 
