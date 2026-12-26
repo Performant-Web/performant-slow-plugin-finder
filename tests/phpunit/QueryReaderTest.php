@@ -102,9 +102,14 @@ class QueryReaderTest extends WP_UnitTestCase {
 	/**
 	 * With SAVEQUERIES off, core saves no queries: the reader gives no rows and an honest unsaved count (SPEC §15 q2, §6.4).
 	 *
-	 * Source: WordPress trunk, src/wp-includes/class-wpdb.php, wpdb::_do_query() runs log_query() only inside the
-	 * `defined( 'SAVEQUERIES' ) && SAVEQUERIES` guard, and log_query() stores index 4 (`$query_data`) after
-	 * apply_filters( 'log_query_custom_data' ). Line numbers not pinned here; SAVEQUERIES cannot be undefined in one process.
+	 * Source: WordPress 7.2 (the dev image's pinned version), wp-includes/class-wpdb.php, read in the dev image:
+	 * - wpdb::query(), lines 2246-2368, calls wpdb::_do_query() (lines 2299 and 2316).
+	 * - wpdb::_do_query(), lines 2379-2399: the `defined( 'SAVEQUERIES' ) && SAVEQUERIES` guard is at line 2390, and
+	 *   log_query() is called from line 2391. With SAVEQUERIES off nothing is logged.
+	 * - wpdb::log_query(), lines 2412-2436: apply_filters( 'log_query_custom_data' ) is at line 2427, and the entry
+	 *   `array( $query, $query_time, $query_callstack, $query_start, $query_data )` is appended from line 2429 to 2435.
+	 *   The fifth element, $query_data, is index 4.
+	 * Line numbers apply to WordPress 7.2 only. SAVEQUERIES cannot be undefined in one process, so the test sets the flag instead.
 	 */
 	public function test_saving_off_gives_no_rows_and_an_unsaved_count() {
 		global $wpdb;
