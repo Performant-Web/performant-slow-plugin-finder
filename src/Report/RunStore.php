@@ -56,7 +56,20 @@ final class RunStore {
 		if ( ! update_option( Lifecycle::OPTION_RUNS_INDEX, $index, false ) ) {
 			return 0;
 		}
-		return $id;
+		// Either cap can drop the new run; callers must not link to an id that is not stored.
+		return $this->holds( $index, $path, $id ) ? $id : 0;
+	}
+
+	/**
+	 * Whether a run is still stored: its address is indexed and lists the id.
+	 *
+	 * @param array<string, mixed> $index The index, after the caps.
+	 * @param string               $path  Address path.
+	 * @param int                  $id    Run id.
+	 * @return bool
+	 */
+	private function holds( array $index, string $path, int $id ): bool {
+		return isset( $index['paths'][ $path ] ) && in_array( $id, $index['paths'][ $path ]['ids'], true );
 	}
 
 	/**
