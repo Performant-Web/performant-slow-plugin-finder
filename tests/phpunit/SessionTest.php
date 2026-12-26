@@ -8,6 +8,7 @@
 namespace Performant\SlowPluginFinder\Tests;
 
 use Performant\SlowPluginFinder\Capture\Session;
+use Performant\SlowPluginFinder\Report\RunStore;
 use Performant\SlowPluginFinder\Request\TokenGuard;
 use Performant\SlowPluginFinder\Token\Store;
 use WP_UnitTestCase;
@@ -114,5 +115,22 @@ class SessionTest extends WP_UnitTestCase {
 		$run = Session::finish();
 		$this->assertSame( array( 'load' => array( 'ms' => 1 ) ), $run['parts'] );
 		$this->assertContains( 'queries_not_saved', $run['flags'] );
+	}
+
+	/**
+	 * WordPress fires `shutdown` with an empty string, not an array: the hooked callback must accept it and store the run.
+	 */
+	public function test_shutdown_action_with_empty_string_stores_one_run(): void {
+		$this->verified_session();
+		$_SERVER['REQUEST_URI'] = '/shop/';
+		do_action( 'shutdown', '' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- A core hook.
+		$this->assertCount( 1, ( new RunStore() )->runs( '/shop/' ) );
+	}
+
+	public function test_shutdown_method_with_empty_string_stores_one_run(): void {
+		$this->verified_session();
+		$_SERVER['REQUEST_URI'] = '/shop/';
+		Session::shutdown( '' );
+		$this->assertCount( 1, ( new RunStore() )->runs( '/shop/' ) );
 	}
 }
