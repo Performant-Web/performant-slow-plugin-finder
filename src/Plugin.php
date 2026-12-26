@@ -30,6 +30,9 @@ final class Plugin {
 
 		Lifecycle::register();
 		Rest\Routes::register();
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
+			\WP_CLI::add_command( 'slow-plugin-finder', Cli\Command::class );
+		}
 		if ( is_admin() ) {
 			Admin\ReportScreen::register();
 		}
