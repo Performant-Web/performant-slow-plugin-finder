@@ -17,6 +17,7 @@ Performant Slow Plugin Finder is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Diagnostics: a plain-text block (versions, active plugins, settings, result counts, problems found; no addresses or option values) and a matching section in Site Health → Info, for support requests. Nothing is sent anywhere.
 * Fix: "Delete results" and "Delete all results" now ask for confirmation naming what will go. They failed with an error before, because the screen's script had no confirmation text.
 * Uninstall removes measurement tokens, and results unless "keep data" is ticked, on every site of a network. Activation stores nothing.
 * The Tools → Slow Plugin Finder screen: enter an address on this site, press Measure and read a per-plugin table of queries, query time, load time, scripts, styles and autoloaded bytes, with how each figure was found. If no result arrives within 30 seconds, it says the likely cause and a fix.

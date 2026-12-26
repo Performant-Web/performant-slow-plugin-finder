@@ -80,6 +80,19 @@ final class Labeler {
 	}
 
 	/**
+	 * Cause-and-fix text by flag, shared by the screen and the diagnostics block.
+	 *
+	 * @return array<string, string>
+	 */
+	public static function flag_texts(): array {
+		return array(
+			'queries_not_saved'    => __( 'This site sets SAVEQUERIES to false, so queries could not be read. Fix: remove that line from wp-config.php while measuring.', 'performant-slow-plugin-finder' ),
+			'autoload_failed'      => __( 'The autoloaded options could not be read, so the Autoloaded column may be incomplete. Fix: measure again.', 'performant-slow-plugin-finder' ),
+			'query_monitor_active' => __( 'Query Monitor is active; its own work is included in the figures.', 'performant-slow-plugin-finder' ),
+		);
+	}
+
+	/**
 	 * Text for a query whose call stack held more than one plugin.
 	 *
 	 * @return string
