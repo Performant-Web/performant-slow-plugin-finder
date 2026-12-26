@@ -32,6 +32,13 @@ class CliCommandTest extends WP_UnitTestCase {
 	 */
 	private $lines = array();
 
+	/**
+	 * Recorded loopback requests: url, args.
+	 *
+	 * @var array
+	 */
+	private $requests = array();
+
 	private function command(): Command {
 		return new Command(
 			new RunStore(),
@@ -43,7 +50,8 @@ class CliCommandTest extends WP_UnitTestCase {
 			},
 			function ( $message ) {
 				throw new RuntimeException( esc_html( $message ) ); // Stands in for WP_CLI::error() and its exit 1.
-			}
+			},
+			0
 		);
 	}
 
@@ -169,5 +177,115 @@ class CliCommandTest extends WP_UnitTestCase {
 	public function test_bad_format_is_an_error() {
 		$this->expectException( RuntimeException::class );
 		$this->command()->list_( array(), array( 'format' => 'yaml' ) );
+	}
+
+	/**
+	 * Answers the loopback, recording it; stores a run when asked, as the measured request would.
+	 *
+	 * @param bool $store Whether the "page" stores a run.
+	 */
+	private function fake_loopback( bool $store ): void {
+		$this->requests = array();
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args, $url ) use ( $store ) {
+				$this->requests[] = array( $url, $args );
+				if ( $store ) {
+					$this->run_of( '/', time(), 7 );
+				}
+				return array(
+					'response' => array(
+						'code'    => 200,
+						'message' => 'OK',
+					),
+					'body'     => '',
+					'headers'  => array(),
+					'cookies'  => array(),
+				);
+			},
+			10,
+			3
+		);
+	}
+
+	private function admin_id(): int {
+		$id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		if ( is_multisite() ) {
+			grant_super_admin( $id );
+		}
+		return $id;
+	}
+
+	public function test_measure_stores_one_run_and_prints_its_table(): void {
+		$this->fake_loopback( true );
+		$user = get_user_by( 'id', $this->admin_id() );
+		$this->command()->measure( array( home_url( '/' ) ), array( 'user' => $user->user_login ) );
+
+		$this->assertCount( 1, $this->requests );
+		$this->assertCount( 1, ( new RunStore() )->runs( '/' ) );
+		$this->assertSame( 'table', $this->printed[0][0] );
+		$this->assertSame( 'Lab Queries', $this->printed[0][2][0]['Plugin'] );
+	}
+
+	public function test_measure_json_prints_the_reports_keys(): void {
+		$this->fake_loopback( true );
+		$assoc = array(
+			'user'   => (string) $this->admin_id(),
+			'format' => 'json',
+		);
+		$this->command()->measure( array( home_url( '/' ) ), $assoc );
+
+		$this->assertSame( 'json', $this->printed[0][0] );
+		$this->assertSame( array( 'rows', 'methods' ), $this->printed[0][1] );
+	}
+
+	public function test_measure_refuses_no_user_and_editors_without_a_token(): void {
+		$this->fake_loopback( true );
+		$editor = self::factory()->user->create( array( 'role' => 'editor' ) );
+		foreach ( array( array(), array( 'user' => (string) $editor ) ) as $assoc ) {
+			try {
+				$this->command()->measure( array( home_url( '/' ) ), $assoc );
+				$this->fail( 'Expected an error.' );
+			} catch ( RuntimeException $e ) {
+				$this->assertSame( 'Run this as an administrator: --user=&lt;login&gt;.', $e->getMessage() );
+			}
+		}
+		$this->assertSame( array(), $this->requests );
+		global $wpdb;
+		$this->assertSame( '0', (string) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name LIKE '\\_transient\\_perfslow\\_token\\_%'" ) ); // phpcs:ignore WordPress.DB
+	}
+
+	public function test_measure_refuses_another_site_without_a_request(): void {
+		$this->fake_loopback( true );
+		$this->expectException( RuntimeException::class );
+		try {
+			$this->command()->measure( array( 'https://example.org/' ), array( 'user' => (string) $this->admin_id() ) );
+		} finally {
+			$this->assertSame( array(), $this->requests );
+		}
+	}
+
+	public function test_measure_without_a_run_names_the_cache_cause_and_fix(): void {
+		$this->fake_loopback( false );
+		try {
+			$this->command()->measure( array( home_url( '/' ) ), array( 'user' => (string) $this->admin_id() ) );
+			$this->fail( 'Expected an error.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertStringContainsString( 'page cache', $e->getMessage() );
+			$this->assertStringContainsString( 'Fix:', $e->getMessage() );
+		}
+	}
+
+	public function test_measure_goes_only_to_this_host_and_never_outputs_the_cookie(): void {
+		$this->fake_loopback( true );
+		$this->command()->measure( array( home_url( '/' ) ), array( 'user' => (string) $this->admin_id() ) );
+
+		list( $url, $args ) = $this->requests[0];
+		$this->assertSame( wp_parse_url( home_url(), PHP_URL_HOST ), wp_parse_url( $url, PHP_URL_HOST ) );
+		$this->assertSame( 0, $args['redirection'] );
+		$cookie = $args['cookies'][ LOGGED_IN_COOKIE ];
+		$this->assertNotSame( '', $cookie );
+		$this->assertStringNotContainsString( $cookie, wp_json_encode( array( $this->printed, $this->lines ) ) );
+		$this->assertStringNotContainsString( $cookie, wp_json_encode( wp_load_alloptions() ) );
 	}
 }

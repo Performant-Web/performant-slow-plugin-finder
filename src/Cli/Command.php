@@ -10,6 +10,9 @@ namespace Performant\SlowPluginFinder\Cli;
 use Performant\SlowPluginFinder\Attribute\Labeler;
 use Performant\SlowPluginFinder\Report\Comparer;
 use Performant\SlowPluginFinder\Report\RunStore;
+use Performant\SlowPluginFinder\Request\TokenGuard;
+use Performant\SlowPluginFinder\Rest\Routes;
+use Performant\SlowPluginFinder\Token\Store;
 use WP_Error;
 
 /**
@@ -50,18 +53,123 @@ final class Command {
 	private $fail;
 
 	/**
+	 * Seconds to wait for a measured run to be stored.
+	 *
+	 * @var int
+	 */
+	private int $wait;
+
+	/**
 	 * Set up.
 	 *
 	 * @param RunStore|null $store   Results; the site's by default.
 	 * @param callable|null $printer WP-CLI's format_items by default.
 	 * @param callable|null $line    WP_CLI::line by default.
 	 * @param callable|null $fail    WP_CLI::error by default.
+	 * @param int           $wait    Seconds to wait for the run (F7: 30).
 	 */
-	public function __construct( ?RunStore $store = null, ?callable $printer = null, ?callable $line = null, ?callable $fail = null ) {
+	public function __construct( ?RunStore $store = null, ?callable $printer = null, ?callable $line = null, ?callable $fail = null, int $wait = 30 ) {
+		$this->wait    = $wait;
 		$this->store   = $store ?? new RunStore();
 		$this->printer = $printer ?? array( self::class, 'format_items' );
 		$this->line    = $line ?? array( 'WP_CLI', 'line' );
 		$this->fail    = $fail ?? array( 'WP_CLI', 'error' );
+	}
+
+	/**
+	 * Measures one address of this site and prints the report (F9).
+	 *
+	 * Run it with WP-CLI's global --user=<id|login> naming an administrator. Makes the request itself, to this site only, with a 5-minute logged-in cookie for --user that is never
+	 * stored, printed or logged (SPEC §6.5, §13).
+	 *
+	 * ## OPTIONS
+	 *
+	 * <url>
+	 * : An address on this site's front end.
+	 *
+	 * [--format=<format>]
+	 * : table or json.
+	 * ---
+	 * default: table
+	 * ---
+	 *
+	 * @param string[]             $args  The address.
+	 * @param array<string, mixed> $assoc Named arguments.
+	 */
+	public function measure( $args, $assoc ): void {
+		$format  = $this->format( $assoc );
+		$user_id = $this->administrator( $assoc );
+		$address = Routes::check_address( (string) ( $args[0] ?? '' ) );
+		if ( is_wp_error( $address ) ) {
+			$this->error( $address->get_error_message() );
+			return;
+		}
+
+		$start = time();
+		$url   = add_query_arg( TokenGuard::PARAM, ( new Store() )->create( $user_id ), $address['url'] );
+		wp_remote_get(
+			$url,
+			array(
+				'timeout'     => 30,
+				'redirection' => 0,
+				'sslverify'   => apply_filters( 'https_local_ssl_verify', false ), // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core's filter.
+				'cookies'     => array( constant( 'LOGGED_IN_COOKIE' ) => wp_generate_auth_cookie( $user_id, time() + Store::TTL, 'logged_in' ) ),
+			)
+		);
+
+		$run = $this->await_run( $address['path'], $start );
+		if ( null === $run ) {
+			$this->error( __( 'No result arrived within 30 seconds. A page cache served this page without running WordPress. Fix: exclude addresses containing `perfslow_run` from the page cache, or clear it and measure again. Or the page failed or redirected. Fix: open the address in a browser and check it loads.', 'performant-slow-plugin-finder' ) );
+			return;
+		}
+		$report = is_array( $run['report'] ?? null ) ? $run['report'] : array();
+		if ( 'json' === $format ) {
+			$this->print_items( 'json', array_keys( $report ), array( $report ) );
+			return;
+		}
+		$this->print_items( 'table', array_values( $this->labels() ), $this->report_rows( is_array( $report['rows'] ?? null ) ? $report['rows'] : array() ) );
+		$this->method_lines();
+	}
+
+	/**
+	 * The --user who passes the screen's rule, or an error.
+	 *
+	 * @param array<string, mixed> $assoc Named arguments.
+	 * @return int User id.
+	 */
+	private function administrator( array $assoc ): int {
+		// WP-CLI keeps --user for itself and sets the current user; `user` in $assoc is only for calls from code.
+		$given = (string) ( $assoc['user'] ?? '' );
+		$user  = '' === $given ? wp_get_current_user() : ( ctype_digit( $given ) ? get_user_by( 'id', (int) $given ) : get_user_by( 'login', $given ) );
+		$user  = $user && $user->exists() ? $user : false;
+		$ok    = $user && ( is_multisite() ? is_super_admin( $user->ID ) : user_can( $user, 'manage_options' ) );
+		if ( ! $ok ) {
+			$this->error( __( 'Run this as an administrator: --user=<login>.', 'performant-slow-plugin-finder' ) );
+			return 0;
+		}
+		return (int) $user->ID;
+	}
+
+	/**
+	 * The newest run of the address stored at or after the start, waiting up to the limit.
+	 *
+	 * @param string $path  Stored path.
+	 * @param int    $start Unix time the request was made.
+	 * @return array<string, mixed>|null
+	 */
+	private function await_run( string $path, int $start ): ?array {
+		$deadline = time() + $this->wait;
+		do {
+			foreach ( $this->store->runs( $path ) as $run ) {
+				if ( (int) $run['time'] >= $start ) {
+					return $run;
+				}
+			}
+			if ( $this->wait > 0 ) {
+				sleep( 1 );
+			}
+		} while ( time() < $deadline );
+		return null;
 	}
 
 	/**
