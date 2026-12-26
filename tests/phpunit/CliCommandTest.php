@@ -33,6 +33,13 @@ class CliCommandTest extends WP_UnitTestCase {
 	private $lines = array();
 
 	/**
+	 * Notes sent to STDERR.
+	 *
+	 * @var string[]
+	 */
+	private $notes = array();
+
+	/**
 	 * Recorded loopback requests: url, args.
 	 *
 	 * @var array
@@ -51,7 +58,10 @@ class CliCommandTest extends WP_UnitTestCase {
 			function ( $message ) {
 				throw new RuntimeException( esc_html( $message ) ); // Stands in for WP_CLI::error() and its exit 1.
 			},
-			0
+			0,
+			function ( $text ) {
+				$this->notes[] = $text;
+			}
 		);
 	}
 
@@ -108,8 +118,8 @@ class CliCommandTest extends WP_UnitTestCase {
 		$this->command()->list_(
 			array(),
 			array(
-				'path'   => '/',
-				'format' => 'json',
+				'address' => '/',
+				'format'  => 'json',
 			)
 		);
 
@@ -121,7 +131,7 @@ class CliCommandTest extends WP_UnitTestCase {
 
 	public function test_list_with_path_table_prints_latest_report_and_method_lines() {
 		$this->run_of( '/', 1000, 5, array( $this->row( 'core', 'core', 2 ) ) );
-		$this->command()->list_( array(), array( 'path' => '/' ) );
+		$this->command()->list_( array(), array( 'address' => '/' ) );
 
 		$this->assertCount( 2, $this->printed );
 		$this->assertContains( 'WordPress core', wp_list_pluck( $this->printed[1][2], 'Plugin' ) );
@@ -287,5 +297,56 @@ class CliCommandTest extends WP_UnitTestCase {
 		$this->assertNotSame( '', $cookie );
 		$this->assertStringNotContainsString( $cookie, wp_json_encode( array( $this->printed, $this->lines ) ) );
 		$this->assertStringNotContainsString( $cookie, wp_json_encode( wp_load_alloptions() ) );
+	}
+
+	public function test_list_with_only_path_lists_every_address(): void {
+		$this->run_of( '/a', 1000, 1 );
+		$this->run_of( '/b', 2000, 1 );
+		$this->command()->list_(
+			array(),
+			array(
+				'path'   => '/a',
+				'format' => 'json',
+			)
+		);
+
+		$this->assertSame( array( '/b', '/a' ), wp_list_pluck( $this->printed[0][2], 'path' ) );
+	}
+
+	public function test_measure_refuses_csv_before_any_request(): void {
+		$requests = 0;
+		add_filter(
+			'pre_http_request',
+			function () use ( &$requests ) {
+				++$requests;
+				return new \WP_Error( 'blocked', 'blocked' );
+			}
+		);
+		wp_set_current_user( $this->admin_id() );
+		try {
+			$this->command()->measure( array( home_url( '/' ) ), array( 'format' => 'csv' ) );
+			$this->fail( 'Expected the fail callback.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertSame( 'Format must be table or json.', $e->getMessage() );
+		}
+		$this->assertSame( 0, $requests );
+	}
+
+	public function test_command_has_only_the_three_public_subcommands(): void {
+		$names = array();
+		foreach ( ( new \ReflectionClass( Command::class ) )->getMethods( \ReflectionMethod::IS_PUBLIC ) as $method ) {
+			if ( 0 !== strpos( $method->getName(), '__' ) ) {
+				$names[] = $method->getName();
+			}
+		}
+		sort( $names );
+		$this->assertSame( array( 'compare', 'list_', 'measure' ), $names );
+	}
+
+	public function test_empty_list_in_table_format_sends_the_note_and_prints_nothing(): void {
+		$this->command()->list_( array(), array() );
+
+		$this->assertSame( array( 'No measurements yet.' ), $this->notes );
+		$this->assertSame( array(), $this->printed );
 	}
 }

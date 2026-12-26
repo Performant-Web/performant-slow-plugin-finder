@@ -162,7 +162,9 @@ How these were chosen: the research notes that people search "slow plugin" and "
 | 11 | `Report\Comparer` | two runs side by side | RunStore |
 | 12 | `Admin\ReportScreen` | measure form, report table, compare, delete | RunStore, Comparer (compare table in `Admin\CompareTable`) |
 | 13 | `Loader\MuInstaller` | write or remove the early-loader file | none |
-| 14 | `Cli\Command` | `wp slow-plugin-finder` | RunStore, Session |
+| 14 | `Cli\Command` | `wp slow-plugin-finder` | RunStore, Session, Cli\Rows, Cli\Measurer |
+| 15 | `Cli\Rows` | the rows and labels `list` and `compare` print | RunStore (its data), Labeler |
+| 16 | `Cli\Measurer` | the request behind `measure`: picks the administrator, requests the address, waits for the run | RunStore, Token\Store |
 
 **How a measurement works.** The screen asks the server for a token (stored as a hash in a transient, tied to the user, valid 5 minutes, used once). The browser loads the address with `?perfslow_run=<token>`. On every request the only work is one check of `$_GET` for that name and a 32-hex-character pattern; no database access. If it matches, collection starts (timers and a flag that turns on query saving) and, after `init`, the token is checked and the user's capability confirmed; if either fails, collection stops and nothing is stored. At shutdown the run is stored without the token or any query string. The measured page is a normal page view: its output is not changed.
 
@@ -192,6 +194,8 @@ No custom table: at most 50 small options (§12 tests the cap).
 | `src/Admin/ReportScreen` | F1, F2, F4, F5, F7 | administrator, editor (refused) |
 | `src/Loader/MuInstaller` | F6 | administrator |
 | `src/Cli/Command` | F9 | WP-CLI |
+| `src/Cli/Rows` | F9 | WP-CLI |
+| `src/Cli/Measurer` | F9 | WP-CLI, administrator |
 
 ## 10. Performance budget
 
