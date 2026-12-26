@@ -188,4 +188,29 @@
 				.catch( ( error ) => notice( [ error.message ] ) );
 		} );
 	} );
+
+	const copyButton = document.getElementById( 'perfslow-diagnostics-copy' );
+	if ( copyButton ) {
+		const box = document.getElementById( 'perfslow-diagnostics' );
+		const copyStatus = document.getElementById(
+			'perfslow-diagnostics-status'
+		);
+		copyButton.hidden = false;
+		copyButton.addEventListener( 'click', () => {
+			copyStatus.textContent = '';
+			request( 'GET', '/diagnostics' )
+				.then( ( data ) => {
+					box.value = data.text;
+					return navigator.clipboard.writeText( data.text );
+				} )
+				.then( () => {
+					copyStatus.textContent = cfg.copied;
+				} )
+				.catch( () => {
+					box.hidden = false;
+					box.select();
+					copyStatus.textContent = cfg.copyFailed;
+				} );
+		} );
+	}
 } )();

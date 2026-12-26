@@ -147,6 +147,8 @@ final class ReportScreen {
 					/* translators: %s: the address whose stored results will be deleted. */
 					'confirmOne'  => __( 'Delete the stored results for %s?', 'performant-slow-plugin-finder' ),
 					'confirmAll'  => __( 'Delete all stored results for every address?', 'performant-slow-plugin-finder' ),
+					'copied'      => __( 'Copied.', 'performant-slow-plugin-finder' ),
+					'copyFailed'  => __( 'Select the text above and copy it.', 'performant-slow-plugin-finder' ),
 				)
 			) . ';',
 			'before'
@@ -184,6 +186,7 @@ final class ReportScreen {
 		}
 		self::loader_section( new MuInstaller() );
 		self::keep_data_form();
+		DiagnosticsPanel::render();
 		echo '</div>';
 	}
 

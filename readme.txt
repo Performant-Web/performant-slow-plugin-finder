@@ -78,6 +78,7 @@ Uninstalling removes its stored results and measurement tokens, unless you tick 
 = 0.1.0 =
 * In development.
 * Diagnostics: a plain-text block (versions, active plugins, settings, result counts, problems found; no addresses or option values) and a matching section in Site Health → Info, for support requests. Nothing is sent anywhere.
+* Copy diagnostics button on the Slow Plugin Finder screen: copies the support block to the clipboard. Nothing is sent anywhere.
 * Fix: "Delete results" and "Delete all results" now ask for confirmation naming what will go. They failed with an error before, because the screen's script had no confirmation text.
 * Privacy: Settings → Privacy gets suggested policy text saying the plugin stores no personal data and sends nothing off the site. No exporter or eraser is needed.
 * WP-CLI: `list` takes `--address=<path>` (WP-CLI keeps `--path` for itself); `measure` takes `--format=table|json`.
