@@ -3,7 +3,7 @@ import { testsCli } from './debug-log';
 // The lab fixtures (tests/fixtures/lab) installed into the dev or tests site through WP-CLI.
 const SRC = 'wp-content/plugins/performant-slow-plugin-finder/tests/fixtures/lab';
 const MU_FILES = [ 'lab-mu-loader.php', 'lab-pages.php' ];
-const PLUGINS = [ 'lab-queries', 'lab-helper', 'lab-caller', 'lab-mu-loaded', 'lab-hooks' ];
+const PLUGINS = [ 'lab-queries', 'lab-helper', 'lab-caller', 'lab-mu-loaded', 'lab-hooks', 'lab-http' ];
 const NAME = /^[a-z0-9.-]+$/;
 
 /** 'on': copy the named plugins or mu files in (plugins are also activated); 'off': remove and deactivate them. */

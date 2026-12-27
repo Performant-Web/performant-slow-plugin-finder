@@ -317,7 +317,7 @@ Edge cases: a plugin in a symlinked folder; a plugin loaded by a must-use file; 
 4. How well does the `plugin_loaded` gap track real cost with an opcode cache on and off? Measure on the test sites and write the result in the readme. Developer.
 5. Read Query Monitor's free panels in full and fix the parity table. Developer, before the first issue.
 6. **v0.2.** Is the callback's defining file a fair blame for a hook count? A plugin may register many callbacks cheaply and a core hook may be heavy. The label says "registered, not run time"; check that users do not read it as cost. Developer, after release.
-7. **v0.2.** Does `http_api_debug` fire for every call, including ones short-circuited by `pre_http_request` and ones that fail before sending? Test on a fixture and say in the label what is missed. Developer.
+7. **v0.2.** Does `http_api_debug` fire for every call, including ones short-circuited by `pre_http_request` and ones that fail before sending? Test on a fixture and say in the label what is missed. Developer. *Settled in #92:* the reader counts a call at `http_api_debug` (sent, success or `WP_Error`) or, when another `pre_http_request` filter answered it, at that filter's end; a call blocked by `WP_HTTP_BLOCK_EXTERNAL` fires neither and is not counted.
 8. **v0.2.** Can an error handler be chained without changing what the site's logger or `WP_DEBUG` display does, including `@`-suppressed errors? Test on a fixture. Developer.
 
 ## 16. Sources

@@ -51,6 +51,10 @@ The autoloaded options could not be read, so the Autoloaded column may be incomp
 
 The registered hooks could not be read, so the Hooks column is not measured. Fix: measure again.
 
+= Why does a note say HTTP calls could not be observed? =
+
+HTTP calls could not be observed, so the HTTP calls column is not measured. Fix: measure again.
+
 = Does Query Monitor change the figures? =
 
 Query Monitor is active; its own work is included in the figures.
@@ -81,6 +85,7 @@ Uninstalling removes its stored results and measurement tokens, unless you tick 
 
 = 0.1.0 =
 * In development.
+* Measuring: HTTP API calls made during the measured page are counted per plugin (count, time, host only; never the address path, query string, headers or body). No screen column yet.
 * Diagnostics: a plain-text block (versions, active plugins, settings, result counts, problems found; no addresses or option values) and a matching section in Site Health → Info, for support requests. Nothing is sent anywhere.
 * Copy diagnostics button on the Slow Plugin Finder screen: copies the support block to the clipboard. Nothing is sent anywhere.
 * Fix: "Delete results" and "Delete all results" now ask for confirmation naming what will go. They failed with an error before, because the screen's script had no confirmation text.
