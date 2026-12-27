@@ -64,6 +64,14 @@ Public facts from each plugin's own page, read 2026-12-24.
 | Kept results, comparison | v0.1 (it has none) | F4 |
 | `db.php` drop-in | not doing: queries are read from `$wpdb->queries` on the measured request only | §9 |
 
+**v0.2 parity rows** (the two **later** rows above, now scheduled; the rows above are unchanged):
+
+| Their free version | Ours | Where |
+| --- | --- | --- |
+| Hooks grouped by plugin | **v0.2** (count of callbacks per plugin, not time inside them) | F10 |
+| HTTP API calls grouped by plugin | **v0.2** (count, time and host per plugin; no URL path, query string or body) | F11 |
+| PHP errors (its other panels were not itemised, open question 5) | **v0.2** (count per level per plugin, no message text) | F12 |
+
 ## 5. Search keywords
 
 | Field | Value |
@@ -107,6 +115,17 @@ How these were chosen: the research notes that people search "slow plugin" and "
 - Scheduled measurements, alerts, export: not in the free spec.
 - Pages served from a full-page cache (a measured request bypasses the cache; F7 says what happens if it cannot).
 
+**Scope of v0.2** (the "later" lines above that fit §6 and need no outside connection, dependency or new personal data; nothing in the v0.1 table or list above is reworded):
+
+| Capability | In v0.2 |
+| --- | --- |
+| **v0.2** Per plugin: hooks (callbacks registered, counted at the end of the measured request) | yes (F10) |
+| **v0.2** Per plugin: HTTP API calls made during the measured request (count, time, host) | yes (F11) |
+| **v0.2** Per plugin: PHP errors during the measured request (count per level) | yes (F12) |
+| **v0.2** The three new columns in the report, compare, `list`, `compare` and `measure --format=json` | yes (F10 to F12) |
+
+Still not doing in v0.2: time inside hooks and callbacks (v0.1 said "later, if the load-time figure proves too coarse"; no evidence yet that it is, so it waits for user feedback), per-query SQL text and stacks, wp-admin, AJAX and REST measuring, network-wide runs on multisite, scheduled measurements, alerts and export, turning plugins off.
+
 ## 8. User flows and acceptance criteria
 
 1. **F1. Ask for a measurement.** Tools → Slow Plugin Finder → type an address on this site → "Measure".
@@ -143,6 +162,29 @@ How these were chosen: the research notes that people search "slow plugin" and "
    - [ ] Given `wp slow-plugin-finder measure <url>`, then it runs one measurement and prints the table, with `--format=json`. It needs `--user=<administrator>`; the command itself requests the address (this site's host only) with a 5-minute logged-in cookie for that user, never stored, printed or logged.
    - [ ] Given `list` and `compare <run> <run>`, then they print what the screen shows.
 
+**v0.2 features** (they continue the numbering; F1 to F9 are unchanged. Each new column follows F3: it carries a method label and an "unattributed" row).
+
+10. **F10. Hooks per plugin (v0.2).**
+   - [ ] Given a finished run, then the report has a "hooks" column: the number of callbacks registered on all hooks at the end of the measured request, per plugin, theme, core and "unattributed". Method label: "hooks: callback's file path; registered, not run time".
+   - [ ] Given a closure, a method or a function, then it is mapped by the file where it is defined; given a callback whose file cannot be found (a built-in function, a broken reference), then it is "unattributed".
+   - [ ] Given a plugin that registers no callbacks, then its cell reads 0, not blank.
+   - [ ] Given a run stored by v0.1 (no hook figures), then compare shows "not measured in this run" for that column, not 0.
+   - Empty state: a run with no callbacks for a plugin reads 0. Error state: if the hook list cannot be read, the column reads "not measured" with the reason, and the other columns are unaffected. Permission: as F1.
+11. **F11. HTTP calls per plugin (v0.2).**
+   - [ ] Given a measured request in which plugins call the WordPress HTTP API, then the report has an "HTTP calls" column per plugin: count and total time, with the hosts called listed (host name only, up to 20 per plugin per run). Method label: "HTTP calls: first plugin in the call stack".
+   - [ ] Given a call made by core (an update check), then it is counted under core; given a call with no plugin in its stack, "unattributed".
+   - [ ] Given any call, then nothing but the host is kept: no path, query string, headers, body or response, and the call itself is not changed, delayed or blocked.
+   - [ ] Given a measured request that makes no HTTP calls, then every cell reads 0 and the column says "none made during this run".
+   - [ ] Given a call that fails, then it is counted with its time; the error text is not kept.
+   - Error state: if the calls cannot be observed (open question 7), the column reads "not measured" with the reason. Permission: as F1.
+12. **F12. PHP errors per plugin (v0.2).**
+   - [ ] Given a measured request that raises notices, warnings or deprecations, then the report has an "errors" column per plugin: a count per level, attributed by the file that raised it. Method label: "errors: file path of the error". No message text is kept.
+   - [ ] Given the site's own error handler or `WP_DEBUG` settings, then they behave as before: the measurement only counts, and passes every error on to the handler that was set before it.
+   - [ ] Given an error in a file that maps to no plugin, theme or core, then it is "unattributed".
+   - [ ] Given no errors, then the cells read 0 and the column says "no errors during this run".
+   - [ ] Given a fatal error during measurement, then nothing is stored (as §12 edge cases).
+   - Permission: as F1.
+
 ## 9. Design
 
 **Components** (CORE: C1 Bootstrap, C2 Settings, C3 Admin UI kit, C4 REST base, C8 Copy diagnostics, C12 Lifecycle used, not listed again):
@@ -165,6 +207,11 @@ How these were chosen: the research notes that people search "slow plugin" and "
 | 14 | `Cli\Command` | `wp slow-plugin-finder` | RunStore, Session, Cli\Rows, Cli\Measurer |
 | 15 | `Cli\Rows` | the rows and labels `list` and `compare` print | RunStore (its data), Labeler |
 | 16 | `Cli\Measurer` | the request behind `measure`: picks the administrator, requests the address, waits for the run | RunStore, Token\Store |
+| 17 | `Capture\HookReader` (**v0.2**) | at shutdown on a measured request, read the registered callbacks and find each one's defining file | Session, PathMapper |
+| 18 | `Capture\HttpReader` (**v0.2**) | on a measured request only, observe HTTP API calls (count, time, host, caller from the stack) without changing them | Session, PathMapper |
+| 19 | `Capture\ErrorReader` (**v0.2**) | on a measured request only, count PHP errors per level and file, then pass each to the previous handler | Session, PathMapper |
+
+v0.2 adds no other component: the three new readers feed `Attribute\Labeler`, `Report\RunStore`, `Report\Comparer`, `Admin\ReportScreen` and `Cli\Rows`, which gain a column each (the stored run carries a version so older runs read "not measured in this run").
 
 **How a measurement works.** The screen asks the server for a token (stored as a hash in a transient, tied to the user, valid 5 minutes, used once). The browser loads the address with `?perfslow_run=<token>`. On every request the only work is one check of `$_GET` for that name and a 32-hex-character pattern; no database access. If it matches, collection starts (timers and a flag that turns on query saving) and, after `init`, the token is checked and the user's capability confirmed; if either fails, collection stops and nothing is stored. At shutdown the run is stored without the token or any query string. The measured page is a normal page view: its output is not changed.
 
@@ -196,6 +243,11 @@ No custom table: at most 50 small options (§12 tests the cap).
 | `src/Cli/Command` | F9 | WP-CLI |
 | `src/Cli/Rows` | F9 | WP-CLI |
 | `src/Cli/Measurer` | F9 | WP-CLI, administrator |
+| `src/Capture/HookReader` (**v0.2**) | F10 | administrator |
+| `src/Capture/HttpReader` (**v0.2**) | F11 | administrator |
+| `src/Capture/ErrorReader` (**v0.2**) | F12 | administrator |
+
+**v0.2 data and hooks.** Stored in the same per-URL run option (no new option, same caps of 10 runs and 50 URLs): per plugin a hook count, an HTTP call count, total time and up to 20 host names, and error counts per level. No message, URL path, query string, header or body. The `http_api_debug` and `pre_http_request` hooks and the error handler are added only after the token check passes, on the measured request, so F8 holds. REST `GET /runs` returns the new fields.
 
 ## 10. Performance budget
 
@@ -205,6 +257,9 @@ No custom table: at most 50 small options (§12 tests the cap).
 | The request where the product does its job: a measured request | the measurement itself is the work; adds at most 2 queries (token check, autoload read) beyond the page's own, which are listed in the report and left out of the counts; the report states that measuring slows the page | a test on that request |
 | Our admin screen | at most 8 queries on a fixture of 50 URLs and 10 runs each | query count in a test |
 | Background work | none; no cron events | leftover scan |
+| **v0.2** Front-end page, no token (F10 to F12) | unchanged: +0 queries, 0 bytes; the three readers attach no hook and no error handler until the token check passes | the same `frontend-zero` test, run after the readers exist |
+| **v0.2** A measured request with the three readers | still at most 2 queries beyond the page's own; the readers add no queries; their time is left out of the figures where it can be separated and the report says measuring slows the page | a test on that request |
+| **v0.2** Our admin screen with three more columns | still at most 8 queries on the 50-URL, 10-run fixture; stored runs grow by at most the 20-host cap per plugin | query count and option size in a test |
 
 ## 11. Compatibility
 
@@ -231,6 +286,13 @@ No custom table: at most 50 small options (§12 tests the cap).
 | F5 | PHPUnit | delete removes the options |
 | F9 | PHPUnit via WP-CLI | output matches the screen |
 | §14 | upgrade and leftover scan | nothing remains after uninstall |
+| **v0.2** F10 | PHPUnit, `HookReaderTest` with a fixture plugin that registers 5 known callbacks (function, closure, static and object method, one unresolvable) | 4 counted for the plugin, 1 "unattributed" |
+| **v0.2** F11 | PHPUnit, `HttpReaderTest` with a fixture plugin making 3 calls through a stubbed transport | 3 calls, hosts only; stored run holds no path, query string, header or body; the call's result is unchanged |
+| **v0.2** F12 | PHPUnit, `ErrorReaderTest` | a warning and a deprecation from a fixture plugin are counted by level; a previously set handler still receives both; no message stored |
+| **v0.2** F8, §6.1 | PHPUnit, `frontend-zero` rerun | no token: no handler, hook or query added by the three readers |
+| **v0.2** F4, F10 to F12 | PHPUnit, `ComparerTest` and `RunStoreTest` | a v0.1 run against a v0.2 run shows "not measured in this run"; caps still hold |
+| **v0.2** F9, F10 to F12 | PHPUnit via WP-CLI | `list`, `compare` and `measure --format=json` print the three columns as the screen does |
+| **v0.2** F10 to F12 | Playwright, `measure.spec` extended (main flow only) | the report shows the three columns for a fixture page |
 
 Edge cases: a plugin in a symlinked folder; a plugin loaded by a must-use file; the same plugin in two folders; a plugin that deactivates itself; 100+ active plugins; a host with `SAVEQUERIES` already defined as false (open question 2); a measured page that redirects; a page that fatals during measurement (nothing stored); a user logs out mid-run; multisite; no object cache and a persistent one.
 
@@ -254,6 +316,9 @@ Edge cases: a plugin in a symlinked folder; a plugin loaded by a must-use file; 
 3. Which page caches bypass a request with a query string? Test with the cache plugins in the matrix; say which in the readme. Developer.
 4. How well does the `plugin_loaded` gap track real cost with an opcode cache on and off? Measure on the test sites and write the result in the readme. Developer.
 5. Read Query Monitor's free panels in full and fix the parity table. Developer, before the first issue.
+6. **v0.2.** Is the callback's defining file a fair blame for a hook count? A plugin may register many callbacks cheaply and a core hook may be heavy. The label says "registered, not run time"; check that users do not read it as cost. Developer, after release.
+7. **v0.2.** Does `http_api_debug` fire for every call, including ones short-circuited by `pre_http_request` and ones that fail before sending? Test on a fixture and say in the label what is missed. Developer.
+8. **v0.2.** Can an error handler be chained without changing what the site's logger or `WP_DEBUG` display does, including `@`-suppressed errors? Test on a fixture. Developer.
 
 ## 16. Sources
 
