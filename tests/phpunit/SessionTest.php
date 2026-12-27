@@ -8,6 +8,7 @@
 namespace Performant\SlowPluginFinder\Tests;
 
 use Performant\SlowPluginFinder\Capture\HookReader;
+use Performant\SlowPluginFinder\Capture\ErrorReader;
 use Performant\SlowPluginFinder\Capture\HttpReader;
 use Performant\SlowPluginFinder\Capture\Session;
 use Performant\SlowPluginFinder\Report\RunStore;
@@ -163,5 +164,22 @@ class SessionTest extends WP_UnitTestCase {
 		$this->assertFalse( has_filter( 'pre_http_request', array( HttpReader::class, 'mark' ) ) );
 		$this->assertFalse( has_filter( 'pre_http_request', array( HttpReader::class, 'answered' ) ) );
 		$this->assertFalse( has_action( 'http_api_debug', array( HttpReader::class, 'sent' ) ) );
+	}
+
+	/**
+	 * Whether the handler we would set is the current one: set a probe and see what it replaces.
+	 */
+	private function our_handler_is_set(): bool {
+		$probe = set_error_handler( static function () {} ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- Probe.
+		restore_error_handler();
+		return is_array( $probe ) && ErrorReader::class === $probe[0];
+	}
+
+	public function test_error_handler_only_while_verified(): void {
+		$this->assertFalse( $this->our_handler_is_set() );
+		$this->verified_session();
+		$this->assertTrue( $this->our_handler_is_set() );
+		Session::reset();
+		$this->assertFalse( $this->our_handler_is_set() );
 	}
 }

@@ -15,7 +15,7 @@ final class Labeler {
 	/**
 	 * Method keys, in the order the screen prints them.
 	 */
-	public const METHODS = array( 'call_stack', 'file_include', 'file_path', 'name_prefix', 'hook_path', 'http_stack' );
+	public const METHODS = array( 'call_stack', 'file_include', 'file_path', 'name_prefix', 'hook_path', 'http_stack', 'error_path' );
 
 	/**
 	 * Report rows by "kind|slug".
@@ -60,6 +60,9 @@ final class Labeler {
 		if ( ! self::http_observed( $parts ) && ! in_array( 'http_not_observed', $flags, true ) ) {
 			$flags[] = 'http_not_observed';
 		}
+		if ( ! self::errors_counted( $parts ) && ! in_array( 'errors_not_counted', $flags, true ) ) {
+			$flags[] = 'errors_not_counted';
+		}
 		$run['flags']  = $flags;
 		$run['report'] = $labeler->build( $parts );
 		return $run;
@@ -86,6 +89,16 @@ final class Labeler {
 	}
 
 	/**
+	 * Whether the error reader handed over its counts.
+	 *
+	 * @param array<string, mixed> $parts Reader data by part.
+	 * @return bool
+	 */
+	private static function errors_counted( array $parts ): bool {
+		return isset( $parts['errors']['owners'] ) && is_array( $parts['errors']['owners'] );
+	}
+
+	/**
 	 * Text for a method key.
 	 *
 	 * @param string $key One of METHODS.
@@ -105,6 +118,8 @@ final class Labeler {
 				return __( "hooks: callback's file path; registered, not run time", 'performant-slow-plugin-finder' );
 			case 'http_stack':
 				return __( 'HTTP calls: first plugin in the call stack', 'performant-slow-plugin-finder' );
+			case 'error_path':
+				return __( 'errors: file path of the error', 'performant-slow-plugin-finder' );
 		}
 		return '';
 	}
@@ -120,6 +135,7 @@ final class Labeler {
 			'autoload_failed'      => __( 'The autoloaded options could not be read, so the Autoloaded column may be incomplete. Fix: measure again.', 'performant-slow-plugin-finder' ),
 			'hooks_not_read'       => __( 'The registered hooks could not be read, so the Hooks column is not measured. Fix: measure again.', 'performant-slow-plugin-finder' ),
 			'http_not_observed'    => __( 'HTTP calls could not be observed, so the HTTP calls column is not measured. Fix: measure again.', 'performant-slow-plugin-finder' ),
+			'errors_not_counted'   => __( 'PHP errors could not be counted, so the Errors column is not measured. Fix: measure again.', 'performant-slow-plugin-finder' ),
 			'query_monitor_active' => __( 'Query Monitor is active; its own work is included in the figures.', 'performant-slow-plugin-finder' ),
 		);
 	}
@@ -193,21 +209,27 @@ final class Labeler {
 		$key = $kind . '|' . $slug;
 		if ( ! isset( $this->rows[ $key ] ) ) {
 			$this->rows[ $key ] = array(
-				'kind'           => $kind,
-				'slug'           => $slug,
-				'name'           => '' === $name && 'unattributed' !== $kind ? $slug : $name,
-				'version'        => $version,
-				'queries'        => 0,
-				'query_ms'       => 0.0,
-				'load_ms'        => ( 'plugin' === $kind || 'mu-plugin' === $kind ) ? 0.0 : null,
-				'scripts'        => 0,
-				'styles'         => 0,
-				'autoload_bytes' => 0,
-				'shared_stack'   => 0,
-				'hooks'          => 0,
-				'http_calls'     => 0,
-				'http_ms'        => 0.0,
-				'http_hosts'     => array(),
+				'kind'            => $kind,
+				'slug'            => $slug,
+				'name'            => '' === $name && 'unattributed' !== $kind ? $slug : $name,
+				'version'         => $version,
+				'queries'         => 0,
+				'query_ms'        => 0.0,
+				'load_ms'         => ( 'plugin' === $kind || 'mu-plugin' === $kind ) ? 0.0 : null,
+				'scripts'         => 0,
+				'styles'          => 0,
+				'autoload_bytes'  => 0,
+				'shared_stack'    => 0,
+				'hooks'           => 0,
+				'http_calls'      => 0,
+				'http_ms'         => 0.0,
+				'http_hosts'      => array(),
+				'errors'          => 0,
+				'errors_by_level' => array(
+					'notice'     => 0,
+					'warning'    => 0,
+					'deprecated' => 0,
+				),
 			);
 		}
 		return $key;
@@ -246,6 +268,8 @@ final class Labeler {
 		$this->hooks( self::hooks_read( $parts ) ? $parts['hooks']['counts'] : null );
 
 		$this->http( self::http_observed( $parts ) ? $parts['http']['owners'] : null );
+
+		$this->errors( self::errors_counted( $parts ) ? $parts['errors']['owners'] : null );
 
 		foreach ( $this->unmeasured as $key => $true ) {
 			$this->rows[ $key ]['load_ms'] = null;
@@ -306,6 +330,33 @@ final class Labeler {
 			$row['http_ms']    += (float) ( $figures['ms'] ?? 0 );
 			$row['http_hosts']  = array_slice( array_values( array_unique( $hosts ) ), 0, 20 );
 			unset( $row );
+		}
+	}
+
+	/**
+	 * Add the error counts by owner key; null means the reader did not hand them over.
+	 *
+	 * @param array<mixed>|null $owners Counts by "kind|slug", or null.
+	 * @return void
+	 */
+	private function errors( ?array $owners ): void {
+		if ( null === $owners ) {
+			foreach ( $this->rows as $key => $row ) {
+				$this->rows[ $key ]['errors']          = null;
+				$this->rows[ $key ]['errors_by_level'] = null;
+			}
+			return;
+		}
+		foreach ( $owners as $owner => $levels ) {
+			if ( ! isset( $this->rows[ $owner ] ) ) {
+				$owner = $this->row( 'unattributed', 'unattributed' );
+			}
+			$levels = is_array( $levels ) ? $levels : array();
+			foreach ( array( 'notice', 'warning', 'deprecated' ) as $level ) {
+				$n = (int) ( $levels[ $level ] ?? 0 );
+				$this->rows[ $owner ]['errors_by_level'][ $level ] += $n;
+				$this->rows[ $owner ]['errors']                    += $n;
+			}
 		}
 	}
 
