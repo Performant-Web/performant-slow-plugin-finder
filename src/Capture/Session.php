@@ -19,7 +19,7 @@ final class Session {
 	/**
 	 * Parts the readers may add.
 	 */
-	public const PARTS = array( 'load', 'queries', 'assets', 'autoload' );
+	public const PARTS = array( 'load', 'queries', 'assets', 'autoload', 'hooks' );
 
 	/**
 	 * Error types that make us discard the run.
@@ -129,7 +129,9 @@ final class Session {
 	public static function check(): void {
 		if ( 'verified' !== TokenGuard::state() ) {
 			self::discard();
+			return;
 		}
+		HookReader::register(); // Only after the token check (SPEC §9 v0.2 data and hooks).
 	}
 
 	/**
@@ -268,6 +270,7 @@ final class Session {
 		QueryReader::unregister();
 		AssetReader::unregister();
 		AutoloadReader::unregister();
+		HookReader::unregister();
 		self::$active     = false;
 		self::$started_at = 0;
 		self::$parts      = array();

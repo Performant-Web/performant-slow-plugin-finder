@@ -15,7 +15,7 @@ final class Labeler {
 	/**
 	 * Method keys, in the order the screen prints them.
 	 */
-	public const METHODS = array( 'call_stack', 'file_include', 'file_path', 'name_prefix' );
+	public const METHODS = array( 'call_stack', 'file_include', 'file_path', 'name_prefix', 'hook_path' );
 
 	/**
 	 * Report rows by "kind|slug".
@@ -54,9 +54,22 @@ final class Labeler {
 		if ( in_array( 'query-monitor', $active, true ) && ! in_array( 'query_monitor_active', $flags, true ) ) {
 			$flags[] = 'query_monitor_active';
 		}
+		if ( ! self::hooks_read( $parts ) && ! in_array( 'hooks_not_read', $flags, true ) ) {
+			$flags[] = 'hooks_not_read';
+		}
 		$run['flags']  = $flags;
 		$run['report'] = $labeler->build( $parts );
 		return $run;
+	}
+
+	/**
+	 * Whether the hooks reader handed over its counts.
+	 *
+	 * @param array<string, mixed> $parts Reader data by part.
+	 * @return bool
+	 */
+	private static function hooks_read( array $parts ): bool {
+		return isset( $parts['hooks']['counts'] ) && is_array( $parts['hooks']['counts'] );
 	}
 
 	/**
@@ -75,6 +88,8 @@ final class Labeler {
 				return __( 'scripts and styles: file path', 'performant-slow-plugin-finder' );
 			case 'name_prefix':
 				return __( 'autoload: option name prefix', 'performant-slow-plugin-finder' );
+			case 'hook_path':
+				return __( "hooks: callback's file path; registered, not run time", 'performant-slow-plugin-finder' );
 		}
 		return '';
 	}
@@ -88,6 +103,7 @@ final class Labeler {
 		return array(
 			'queries_not_saved'    => __( 'This site sets SAVEQUERIES to false, so queries could not be read. Fix: remove that line from wp-config.php while measuring.', 'performant-slow-plugin-finder' ),
 			'autoload_failed'      => __( 'The autoloaded options could not be read, so the Autoloaded column may be incomplete. Fix: measure again.', 'performant-slow-plugin-finder' ),
+			'hooks_not_read'       => __( 'The registered hooks could not be read, so the Hooks column is not measured. Fix: measure again.', 'performant-slow-plugin-finder' ),
 			'query_monitor_active' => __( 'Query Monitor is active; its own work is included in the figures.', 'performant-slow-plugin-finder' ),
 		);
 	}
@@ -172,6 +188,7 @@ final class Labeler {
 				'styles'         => 0,
 				'autoload_bytes' => 0,
 				'shared_stack'   => 0,
+				'hooks'          => 0,
 			);
 		}
 		return $key;
@@ -207,6 +224,8 @@ final class Labeler {
 		$this->assets( $this->list_of( $parts, 'assets' ) );
 		$unknown = $this->autoload( $this->list_of( $parts, 'autoload' ) );
 
+		$this->hooks( self::hooks_read( $parts ) ? $parts['hooks']['counts'] : null );
+
 		foreach ( $this->unmeasured as $key => $true ) {
 			$this->rows[ $key ]['load_ms'] = null;
 		}
@@ -216,6 +235,27 @@ final class Labeler {
 			'autoload_unknown_bytes' => $unknown,
 			'methods'                => self::METHODS,
 		);
+	}
+
+	/**
+	 * Add the registered-callback counts by owner key; null counts mean the reader failed.
+	 *
+	 * @param array<mixed>|null $counts Counts by "kind|slug", or null.
+	 * @return void
+	 */
+	private function hooks( ?array $counts ): void {
+		if ( null === $counts ) {
+			foreach ( $this->rows as $key => $row ) {
+				$this->rows[ $key ]['hooks'] = null;
+			}
+			return;
+		}
+		foreach ( $counts as $owner => $count ) {
+			if ( ! isset( $this->rows[ $owner ] ) ) {
+				$owner = $this->row( 'unattributed', 'unattributed' );
+			}
+			$this->rows[ $owner ]['hooks'] += (int) $count;
+		}
 	}
 
 	/**
