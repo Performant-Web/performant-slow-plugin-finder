@@ -16,7 +16,7 @@ use RuntimeException;
  */
 class Lab {
 
-	const PLUGINS   = array( 'lab-queries', 'lab-helper', 'lab-caller', 'lab-mu-loaded' );
+	const PLUGINS   = array( 'lab-queries', 'lab-helper', 'lab-caller', 'lab-mu-loaded', 'lab-hooks' );
 	const MU_FILES  = array( 'lab-mu-loader.php', 'lab-pages.php' );
 	const LINK_NAME = 'lab-symlinked';
 

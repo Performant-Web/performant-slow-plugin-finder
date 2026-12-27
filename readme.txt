@@ -47,6 +47,10 @@ This site sets SAVEQUERIES to false, so queries could not be read. Fix: remove t
 
 The autoloaded options could not be read, so the Autoloaded column may be incomplete. Fix: measure again.
 
+= Why does a note say the hooks could not be read? =
+
+The registered hooks could not be read, so the Hooks column is not measured. Fix: measure again.
+
 = Does Query Monitor change the figures? =
 
 Query Monitor is active; its own work is included in the figures.

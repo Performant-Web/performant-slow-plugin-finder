@@ -7,6 +7,7 @@
 
 namespace Performant\SlowPluginFinder\Tests;
 
+use Performant\SlowPluginFinder\Capture\HookReader;
 use Performant\SlowPluginFinder\Capture\Session;
 use Performant\SlowPluginFinder\Report\RunStore;
 use Performant\SlowPluginFinder\Request\TokenGuard;
@@ -58,6 +59,23 @@ class SessionTest extends WP_UnitTestCase {
 		$this->assertFalse( Session::is_active() );
 		$this->assertFalse( has_action( 'shutdown', array( Session::class, 'shutdown' ) ) );
 		$this->assertFalse( has_action( 'init', array( Session::class, 'check' ) ) );
+	}
+
+	public function test_hook_reader_attaches_only_after_the_token_check(): void {
+		$user = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $user );
+		if ( is_multisite() ) {
+			grant_super_admin( $user );
+		}
+		$token = ( new Store() )->create( get_current_user_id() );
+		TokenGuard::read_request( array( TokenGuard::PARAM => $token ) );
+		Session::start();
+		$this->assertFalse( has_action( 'shutdown', array( HookReader::class, 'read' ) ), 'A candidate token is not enough.' );
+		TokenGuard::check();
+		Session::check();
+		$this->assertSame( PHP_INT_MAX - 1, has_action( 'shutdown', array( HookReader::class, 'read' ) ) );
+		Session::reset();
+		$this->assertFalse( has_action( 'shutdown', array( HookReader::class, 'read' ) ) );
 	}
 
 	public function test_refused_guard_discards(): void {
