@@ -15,7 +15,7 @@ final class Labeler {
 	/**
 	 * Method keys, in the order the screen prints them.
 	 */
-	public const METHODS = array( 'call_stack', 'file_include', 'file_path', 'name_prefix', 'hook_path' );
+	public const METHODS = array( 'call_stack', 'file_include', 'file_path', 'name_prefix', 'hook_path', 'http_stack' );
 
 	/**
 	 * Report rows by "kind|slug".
@@ -57,6 +57,9 @@ final class Labeler {
 		if ( ! self::hooks_read( $parts ) && ! in_array( 'hooks_not_read', $flags, true ) ) {
 			$flags[] = 'hooks_not_read';
 		}
+		if ( ! self::http_observed( $parts ) && ! in_array( 'http_not_observed', $flags, true ) ) {
+			$flags[] = 'http_not_observed';
+		}
 		$run['flags']  = $flags;
 		$run['report'] = $labeler->build( $parts );
 		return $run;
@@ -70,6 +73,16 @@ final class Labeler {
 	 */
 	private static function hooks_read( array $parts ): bool {
 		return isset( $parts['hooks']['counts'] ) && is_array( $parts['hooks']['counts'] );
+	}
+
+	/**
+	 * Whether the HTTP reader handed over its figures.
+	 *
+	 * @param array<string, mixed> $parts Reader data by part.
+	 * @return bool
+	 */
+	private static function http_observed( array $parts ): bool {
+		return isset( $parts['http']['owners'] ) && is_array( $parts['http']['owners'] );
 	}
 
 	/**
@@ -90,6 +103,8 @@ final class Labeler {
 				return __( 'autoload: option name prefix', 'performant-slow-plugin-finder' );
 			case 'hook_path':
 				return __( "hooks: callback's file path; registered, not run time", 'performant-slow-plugin-finder' );
+			case 'http_stack':
+				return __( 'HTTP calls: first plugin in the call stack', 'performant-slow-plugin-finder' );
 		}
 		return '';
 	}
@@ -104,6 +119,7 @@ final class Labeler {
 			'queries_not_saved'    => __( 'This site sets SAVEQUERIES to false, so queries could not be read. Fix: remove that line from wp-config.php while measuring.', 'performant-slow-plugin-finder' ),
 			'autoload_failed'      => __( 'The autoloaded options could not be read, so the Autoloaded column may be incomplete. Fix: measure again.', 'performant-slow-plugin-finder' ),
 			'hooks_not_read'       => __( 'The registered hooks could not be read, so the Hooks column is not measured. Fix: measure again.', 'performant-slow-plugin-finder' ),
+			'http_not_observed'    => __( 'HTTP calls could not be observed, so the HTTP calls column is not measured. Fix: measure again.', 'performant-slow-plugin-finder' ),
 			'query_monitor_active' => __( 'Query Monitor is active; its own work is included in the figures.', 'performant-slow-plugin-finder' ),
 		);
 	}
@@ -189,6 +205,9 @@ final class Labeler {
 				'autoload_bytes' => 0,
 				'shared_stack'   => 0,
 				'hooks'          => 0,
+				'http_calls'     => 0,
+				'http_ms'        => 0.0,
+				'http_hosts'     => array(),
 			);
 		}
 		return $key;
@@ -226,6 +245,8 @@ final class Labeler {
 
 		$this->hooks( self::hooks_read( $parts ) ? $parts['hooks']['counts'] : null );
 
+		$this->http( self::http_observed( $parts ) ? $parts['http']['owners'] : null );
+
 		foreach ( $this->unmeasured as $key => $true ) {
 			$this->rows[ $key ]['load_ms'] = null;
 		}
@@ -255,6 +276,36 @@ final class Labeler {
 				$owner = $this->row( 'unattributed', 'unattributed' );
 			}
 			$this->rows[ $owner ]['hooks'] += (int) $count;
+		}
+	}
+
+	/**
+	 * Add the HTTP figures by owner key; null means the reader did not hand them over.
+	 *
+	 * @param array<mixed>|null $owners Figures by "kind|slug", or null.
+	 * @return void
+	 */
+	private function http( ?array $owners ): void {
+		if ( null === $owners ) {
+			foreach ( $this->rows as $key => $row ) {
+				$this->rows[ $key ]['http_calls'] = null;
+				$this->rows[ $key ]['http_ms']    = null;
+				$this->rows[ $key ]['http_hosts'] = null;
+			}
+			return;
+		}
+		foreach ( $owners as $owner => $figures ) {
+			if ( ! isset( $this->rows[ $owner ] ) ) {
+				$owner = $this->row( 'unattributed', 'unattributed' );
+			}
+			$figures = is_array( $figures ) ? $figures : array();
+			$row     = &$this->rows[ $owner ];
+			$hosts   = array_merge( $row['http_hosts'], array_map( 'strval', (array) ( $figures['hosts'] ?? array() ) ) );
+
+			$row['http_calls'] += (int) ( $figures['count'] ?? 0 );
+			$row['http_ms']    += (float) ( $figures['ms'] ?? 0 );
+			$row['http_hosts']  = array_slice( array_values( array_unique( $hosts ) ), 0, 20 );
+			unset( $row );
 		}
 	}
 

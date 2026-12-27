@@ -8,6 +8,7 @@
 namespace Performant\SlowPluginFinder\Tests;
 
 use Performant\SlowPluginFinder\Capture\HookReader;
+use Performant\SlowPluginFinder\Capture\HttpReader;
 use Performant\SlowPluginFinder\Capture\Session;
 use Performant\SlowPluginFinder\Report\RunStore;
 use Performant\SlowPluginFinder\Request\TokenGuard;
@@ -150,5 +151,17 @@ class SessionTest extends WP_UnitTestCase {
 		$_SERVER['REQUEST_URI'] = '/shop/';
 		Session::shutdown( '' );
 		$this->assertCount( 1, ( new RunStore() )->runs( '/shop/' ) );
+	}
+
+	public function test_http_callbacks_only_while_verified(): void {
+		$this->assertFalse( has_filter( 'pre_http_request', array( HttpReader::class, 'mark' ) ) );
+		$this->assertFalse( has_action( 'http_api_debug', array( HttpReader::class, 'sent' ) ) );
+		$this->verified_session();
+		$this->assertNotFalse( has_filter( 'pre_http_request', array( HttpReader::class, 'mark' ) ) );
+		$this->assertNotFalse( has_action( 'http_api_debug', array( HttpReader::class, 'sent' ) ) );
+		Session::reset();
+		$this->assertFalse( has_filter( 'pre_http_request', array( HttpReader::class, 'mark' ) ) );
+		$this->assertFalse( has_filter( 'pre_http_request', array( HttpReader::class, 'answered' ) ) );
+		$this->assertFalse( has_action( 'http_api_debug', array( HttpReader::class, 'sent' ) ) );
 	}
 }
