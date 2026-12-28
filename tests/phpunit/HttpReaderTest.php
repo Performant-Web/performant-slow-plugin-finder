@@ -10,6 +10,9 @@ namespace Performant\SlowPluginFinder\Tests;
 use Performant\SlowPluginFinder\Attribute\Labeler;
 use Performant\SlowPluginFinder\Capture\HttpReader;
 use Performant\SlowPluginFinder\Capture\Session;
+use Performant\SlowPluginFinder\Report\RunStore;
+use Performant\SlowPluginFinder\Request\TokenGuard;
+use Performant\SlowPluginFinder\Token\Store;
 use WP_UnitTestCase;
 
 /**
@@ -17,8 +20,16 @@ use WP_UnitTestCase;
  */
 class HttpReaderTest extends WP_UnitTestCase {
 
+	/**
+	 * The request URI before the test; the privacy test sets its own, so tear_down puts this back.
+	 *
+	 * @var string|null
+	 */
+	private $saved_request_uri;
+
 	public function set_up() {
 		parent::set_up();
+		$this->saved_request_uri = isset( $_SERVER['REQUEST_URI'] ) ? wp_unslash( $_SERVER['REQUEST_URI'] ) : null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Kept only to put back as it was.
 		Lab::install( 'lab-http' );
 		Lab::load( 'lab-http' );
 	}
@@ -26,6 +37,10 @@ class HttpReaderTest extends WP_UnitTestCase {
 	public function tear_down() {
 		HttpReader::unregister();
 		Session::reset();
+		remove_action( 'init', array( TokenGuard::class, 'check' ), 0 );
+		TokenGuard::read_request( array() );
+		// WordPress reads REQUEST_URI after the suite ends, so leave it defined: '/' as MeasuredRequestTest does.
+		$_SERVER['REQUEST_URI'] = $this->saved_request_uri ?? '/';
 		Lab::remove();
 		parent::tear_down();
 	}
@@ -66,15 +81,35 @@ class HttpReaderTest extends WP_UnitTestCase {
 	}
 
 	public function test_stored_run_has_host_only() {
-		Session::start();
+		$this->verified_session();
 		HttpReader::register();
 		lab_http_run();
 		HttpReader::read();
-		$json = wp_json_encode( Session::finish( array(), false ) );
+		Session::shutdown( '' );
+		$runs = ( new RunStore() )->runs( '/lab-http/' );
+		$this->assertCount( 1, $runs, 'The shutdown must store exactly one run.' );
+		$json = wp_json_encode( $runs[0] );
 		foreach ( array( '/one', 'secret', '/two', 'token=abc', 'lab-body-secret', 'headers', 'body', 'cookies', 'error' ) as $needle ) {
 			$this->assertStringNotContainsString( $needle, $json, $needle );
 		}
 		$this->assertStringContainsString( 'lab-a.example', $json );
+	}
+
+	/**
+	 * A verified administrator session, as SessionTest starts one, so that shutdown stores the run.
+	 */
+	private function verified_session(): void {
+		$user = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $user );
+		if ( is_multisite() ) {
+			grant_super_admin( $user );
+		}
+		$token = ( new Store() )->create( get_current_user_id() );
+		TokenGuard::read_request( array( TokenGuard::PARAM => $token ) );
+		$_SERVER['REQUEST_URI'] = '/lab-http/';
+		Session::start();
+		TokenGuard::check();
+		Session::check();
 	}
 
 	public function test_call_from_core_code_only_counts_under_core() {
