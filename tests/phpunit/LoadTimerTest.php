@@ -27,8 +27,7 @@ class LoadTimerTest extends WP_UnitTestCase {
 	private function start_at_zero(): void {
 		Session::start();
 		// Session::start() takes the real clock; mark() gaps are measured from the registered mark.
-		$ref = new \ReflectionProperty( LoadTimer::class, 'last' );
-		$ref->setAccessible( true );
+		$ref = perfslow_accessible( new \ReflectionProperty( LoadTimer::class, 'last' ) );
 		$ref->setValue( null, 0 );
 	}
 
@@ -90,8 +89,7 @@ class LoadTimerTest extends WP_UnitTestCase {
 	 * @return array<int, array{file: string, ms: float}>
 	 */
 	private function timed(): array {
-		$ref = new \ReflectionProperty( LoadTimer::class, 'timed' );
-		$ref->setAccessible( true );
+		$ref = perfslow_accessible( new \ReflectionProperty( LoadTimer::class, 'timed' ) );
 		return $ref->getValue();
 	}
 }
