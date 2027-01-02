@@ -54,6 +54,12 @@ class MeasuredRequestTest extends WP_UnitTestCase {
 		Lab::install( 'lab-queries' );
 		Lab::load( 'lab-queries' );
 		update_option( 'active_plugins', array( 'lab-queries/lab-queries.php' ) );
+		// For the measuring admin, core's admin bar builds the script and style registries at template_redirect
+		// priority 0, before any plugin; set_up() removed that hook. Left to the lab's first enqueue, the build's
+		// one-time queries (nonce salts, among others) would count as lab-queries', and how many depends on the
+		// WordPress version and on the tests that ran before: 8 on WordPress 6.8, 9 for this class alone on 7.2.
+		wp_scripts();
+		wp_styles();
 
 		$now   = time();
 		$store = new Store( fn() => 'expired' === $mode ? $now - 1000 : $now );
